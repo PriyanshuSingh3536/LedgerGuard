@@ -12,6 +12,7 @@ import {
   connectCentralDatabase,
   disconnectCentralDatabase,
 } from "./config/central-database.js";
+import analyticsRoutes from "./modules/analytics/analytics.routes.js";
 
 const app = express();
 
@@ -33,7 +34,7 @@ app.get("/api/health", (req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/tenant", tenantRoutes);
 app.use("/api/ledger", ledgerRoutes);
-
+app.use("/api/analytics", analyticsRoutes);
 // Start server after Redis connection
 async function startServer(): Promise<void> {
   try {
