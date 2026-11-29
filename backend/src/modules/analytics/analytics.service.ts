@@ -123,31 +123,35 @@ export async function getUsageAnalytics(
         ],
 
         dailyBreakdown: [
-          {
-            $group: {
-              _id: {
-                $dateToString: {
-                  format: "%Y-%m-%d",
-                  date: "$createdAt",
-                  timezone: "UTC",
-                },
-              },
-              transactions: { $sum: 1 },
-              totalDebit: { $sum: "$debitTotal" },
-              totalCredit: { $sum: "$creditTotal" },
-            },
+  {
+    $group: {
+      _id: {
+        date: {
+          $dateToString: {
+            format: "%Y-%m-%d",
+            date: "$createdAt",
+            timezone: "UTC",
           },
-          {
-            $project: {
-              _id: 0,
-              date: "$_id",
-              transactions: 1,
-              totalDebit: 1,
-              totalCredit: 1,
-            },
-          },
-          { $sort: { date: 1 } },
-        ],
+        },
+        currency: "$currency",
+      },
+      transactions: { $sum: 1 },
+      totalDebit: { $sum: "$debitTotal" },
+      totalCredit: { $sum: "$creditTotal" },
+    },
+  },
+  {
+    $project: {
+      _id: 0,
+      date: "$_id.date",
+      currency: "$_id.currency",
+      transactions: 1,
+      totalDebit: 1,
+      totalCredit: 1,
+    },
+  },
+  { $sort: { date: 1, currency: 1 } },
+],
       },
     },
   ];
