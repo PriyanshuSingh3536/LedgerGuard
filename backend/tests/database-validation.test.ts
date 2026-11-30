@@ -83,3 +83,16 @@ function runMiddleware(
 }
 
 console.log("All database validation tests passed!");
+
+// Test 6: Database connection is still connecting.
+{
+  const result = runMiddleware(
+    { organizationId: "org-123" },
+    "org-123",
+    2
+  );
+
+  assert.equal(result.statusCode, 503);
+  assert.equal(result.nextCalled, false);
+  console.log("PASS: Connecting database connection blocked");
+}
