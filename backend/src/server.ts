@@ -11,6 +11,7 @@ import authRoutes from "./modules/auth/auth.routes.js";
 import tenantRoutes from "./modules/tenant/tenant.routes.js";
 import ledgerRoutes from "./modules/ledger/ledger.routes.js";
 import analyticsRoutes from "./modules/analytics/analytics.routes.js";
+import { traceRequests } from "./middleware/trace.middleware.js";
 
 import {
   connectRedis,
@@ -26,7 +27,14 @@ const app = express();
 
 // Security and request middleware
 app.use(helmet());
-app.use(cors());
+app.use(
+  cors({
+    origin: env.CORS_ORIGIN ?? "http://localhost:5173",
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  })
+);
+app.use(traceRequests);
 app.use(express.json());
 
 // Health check API

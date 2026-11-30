@@ -15,6 +15,8 @@ const envSchema = z.object({
     .max(65535)
     .default(5000),
 
+  CORS_ORIGIN: z.string().url().optional(),
+
   // MongoDB Atlas connection URI
   MONGODB_URI: z
     .string()
@@ -52,6 +54,14 @@ const envSchema = z.object({
   // RSA key file paths
   JWT_PRIVATE_KEY_PATH: z.string().min(1),
   JWT_PUBLIC_KEY_PATH: z.string().min(1),
+}).superRefine((values, ctx) => {
+  if (values.NODE_ENV === "production" && !values.CORS_ORIGIN) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["CORS_ORIGIN"],
+      message: "CORS_ORIGIN is required in production",
+    });
+  }
 });
 
 // Validate environment variables

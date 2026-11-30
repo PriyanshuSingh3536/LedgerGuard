@@ -5,6 +5,7 @@ import type { Server as HttpServer } from "node:http";
 import { verifyToken } from "../modules/auth/jwt.service.js";
 
 let io: Server | null = null;
+import { env } from "./env.js";
 
 export interface TransactionUpdate {
   transactionId: string;
@@ -23,9 +24,9 @@ export interface UsageUpdate {
 export function initializeSocket(server: HttpServer): Server {
   io = new Server(server, {
     cors: {
-      origin: "*",
-      methods: ["GET", "POST"],
-    },
+  origin: env.CORS_ORIGIN ?? "http://localhost:5173",
+  methods: ["GET", "POST"],
+},
   });
 
   // Authenticate every socket connection using the existing JWT.
