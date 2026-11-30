@@ -1,6 +1,8 @@
+
 import type { Connection } from "mongoose";
 
 import { getTenantConnection } from "../../config/database.js";
+import { emitToTenant } from "../../config/socket.js";
 
 import {
   acquireIdempotencyKey,
@@ -137,7 +139,7 @@ function startLockHeartbeat(
   };
 }
 
- // Create a ledger transaction atomically for a tenant.
+// Create a ledger transaction atomically for a tenant.
 export async function createLedgerTransaction(
   organizationId: string,
   input: CreateLedgerTransactionInput
@@ -207,33 +209,33 @@ export async function createLedgerTransaction(
 
   // Check MongoDB even when a new Redis key was acquired.
   // This handles retries after an idempotency key expires.
- let existingTransaction;
+  let existingTransaction;
 
-try {
-  existingTransaction = await findExistingTransaction();
-} catch (error) {
   try {
-    await releaseIdempotencyKey(
+    existingTransaction = await findExistingTransaction();
+  } catch (error) {
+    try {
+      await releaseIdempotencyKey(
+        organizationId,
+        input.eventId,
+        idempotencyResult.token
+      );
+    } catch {
+      // Preserve the original MongoDB error.
+    }
+
+    throw error;
+  }
+
+  if (existingTransaction) {
+    await completeIdempotencyKey(
       organizationId,
       input.eventId,
       idempotencyResult.token
     );
-  } catch {
-    // Preserve the original MongoDB error.
+
+    return existingTransaction;
   }
-
-  throw error;
-}
-
-if (existingTransaction) {
-  await completeIdempotencyKey(
-    organizationId,
-    input.eventId,
-    idempotencyResult.token
-  );
-
-  return existingTransaction;
-}
 
   // Acquire a distributed lock.
   let lockResult;
@@ -258,27 +260,27 @@ if (existingTransaction) {
   }
 
   if (!lockResult.acquired) {
-  try {
-    await releaseIdempotencyKey(
-      organizationId,
-      input.eventId,
-      idempotencyResult.token
+    try {
+      await releaseIdempotencyKey(
+        organizationId,
+        input.eventId,
+        idempotencyResult.token
+      );
+    } catch {
+      // Preserve the original lock conflict error.
+    }
+
+    throw new Error(
+      "Another request is already processing this transaction"
     );
-  } catch {
-    // Preserve the original lock conflict error.
   }
 
-  throw new Error(
-    "Another request is already processing this transaction"
+  // Start heartbeat to keep the distributed lock alive.
+  const heartbeat = startLockHeartbeat(
+    organizationId,
+    input.transactionId,
+    lockResult.token
   );
-}
-
-// Start heartbeat to keep the distributed lock alive.
-const heartbeat = startLockHeartbeat(
-  organizationId,
-  input.transactionId,
-  lockResult.token
-);
 
   let session:
     | Awaited<ReturnType<Connection["startSession"]>>
@@ -289,14 +291,22 @@ const heartbeat = startLockHeartbeat(
   try {
     session = await connection.startSession();
 
-    let createdTransaction:
-      | InstanceType<typeof LedgerTransactionModel>
-      | null = null;
+    // Store the created document outside the transaction callback.
+    type CreatedLedgerTransaction = InstanceType<
+      typeof LedgerTransactionModel
+    >;
+
+    const transactionResult: {
+      value: CreatedLedgerTransaction | undefined;
+    } = {
+      value: undefined,
+    };
 
     // Save transaction and entries atomically.
-   await session.withTransaction(async () => {
-  // Stop processing if the Redis lock has been lost.
-  heartbeat.assertLockActive();
+    await session.withTransaction(async () => {
+      // Stop processing if the Redis lock has been lost.
+      heartbeat.assertLockActive();
+
       const [transaction] = await LedgerTransactionModel.create(
         [
           {
@@ -309,7 +319,7 @@ const heartbeat = startLockHeartbeat(
         { session }
       );
 
-      createdTransaction = transaction;
+      transactionResult.value = transaction;
 
       const entries: LedgerEntry[] = input.entries.map((entry) => ({
         transactionId: input.transactionId,
@@ -319,13 +329,17 @@ const heartbeat = startLockHeartbeat(
       }));
 
       await LedgerEntryModel.insertMany(entries, { session });
+
       // Verify lock ownership before completing the transaction.
-heartbeat.assertLockActive();
+      heartbeat.assertLockActive();
     });
 
     transactionCommitted = true;
 
-    if (!createdTransaction) {
+    // Read the transaction created inside the callback.
+    const committedTransaction = transactionResult.value;
+
+    if (!committedTransaction) {
       throw new Error("Ledger transaction was not created");
     }
 
@@ -336,7 +350,41 @@ heartbeat.assertLockActive();
       idempotencyResult.token
     );
 
-    return createdTransaction;
+    // Calculate total debit amount.
+    const totalDebit = input.entries
+      .filter((entry) => entry.side === "debit")
+      .reduce((total, entry) => total + entry.amount, 0);
+
+    // Emit real-time events only for newly committed transactions.
+    const createdAt = committedTransaction.createdAt;
+
+    if (createdAt) {
+      try {
+        emitToTenant(organizationId, "transaction:update", {
+          transactionId: committedTransaction.transactionId,
+          currency: committedTransaction.currency,
+          amount: totalDebit,
+          status: "success",
+          createdAt: createdAt.toISOString(),
+        });
+
+        // The current dashboard usage chart displays INR metrics.
+        if (committedTransaction.currency === "INR") {
+          emitToTenant(organizationId, "usage:update", {
+            date: createdAt.toISOString().slice(0, 10),
+            transactions: 1,
+            amount: totalDebit,
+          });
+        }
+      } catch (socketError) {
+        console.error(
+          "Failed to emit real-time ledger events:",
+          socketError
+        );
+      }
+    }
+
+    return committedTransaction;
   } catch (error) {
     // Release the idempotency claim only if MongoDB
     // has not committed the transaction.
@@ -375,7 +423,6 @@ heartbeat.assertLockActive();
     }
   }
 }
-
 
 // Retrieve paginated ledger transactions for a tenant.
 export async function getLedgerTransactions(

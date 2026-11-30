@@ -2,17 +2,25 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import { createServer } from "node:http";
 
 import { env } from "./config/env.js";
+import { initializeSocket, closeSocket } from "./config/socket.js";
+
 import authRoutes from "./modules/auth/auth.routes.js";
 import tenantRoutes from "./modules/tenant/tenant.routes.js";
-import { connectRedis, disconnectRedis } from "./config/redis.js";
 import ledgerRoutes from "./modules/ledger/ledger.routes.js";
+import analyticsRoutes from "./modules/analytics/analytics.routes.js";
+
+import {
+  connectRedis,
+  disconnectRedis,
+} from "./config/redis.js";
+
 import {
   connectCentralDatabase,
   disconnectCentralDatabase,
 } from "./config/central-database.js";
-import analyticsRoutes from "./modules/analytics/analytics.routes.js";
 
 const app = express();
 
@@ -30,56 +38,65 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// Authentication routes
+// API routes
 app.use("/api/auth", authRoutes);
 app.use("/api/tenant", tenantRoutes);
 app.use("/api/ledger", ledgerRoutes);
 app.use("/api/analytics", analyticsRoutes);
-// Start server after Redis connection
+
+// Create HTTP server and attach Socket.io
+const server = createServer(app);
+
+initializeSocket(server);
+
+// Start server after database and Redis connections
 async function startServer(): Promise<void> {
   try {
     await connectCentralDatabase();
-console.log("Central database connected successfully");
+    console.log("Central database connected successfully");
 
     await connectRedis();
 
-    const server = app.listen(env.PORT, () => {
+    server.listen(env.PORT, () => {
       console.log(`LedgerGuard server running on port ${env.PORT}`);
+      console.log("Socket.io server initialized successfully");
     });
 
     // Graceful shutdown
-    const shutdown = (signal: string): void => {
+    let shuttingDown = false;
+
+    const shutdown = async (signal: string): Promise<void> => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+
       console.log(`${signal} received. Shutting down server...`);
 
-      server.close(async (error) => {
-        if (error) {
-          console.error("Server shutdown error:", error);
-          process.exitCode = 1;
-        }
+      try {
+        await closeSocket();
+        console.log("Socket.io and HTTP server closed successfully");
 
-        try {
-          await disconnectRedis();
-          console.log("Redis connection closed successfully");
+        await disconnectRedis();
+        console.log("Redis connection closed successfully");
 
-          await disconnectCentralDatabase();
-console.log("Central database connection closed successfully");
-
-        } catch (redisError) {
-          console.error("Redis shutdown error:", redisError);
-          process.exitCode = 1;
-        }
-      });
+        await disconnectCentralDatabase();
+        console.log("Central database connection closed successfully");
+      } catch (error) {
+        console.error("Server shutdown error:", error);
+        process.exitCode = 1;
+      }
     };
 
-    process.once("SIGINT", () => shutdown("SIGINT"));
-    process.once("SIGTERM", () => shutdown("SIGTERM"));
+    process.once("SIGINT", () => void shutdown("SIGINT"));
+    process.once("SIGTERM", () => void shutdown("SIGTERM"));
   } catch (error) {
     console.error("Failed to start LedgerGuard server:", error);
 
     try {
+      await closeSocket();
       await disconnectRedis();
-    } catch (redisError) {
-      console.error("Redis cleanup error:", redisError);
+      await disconnectCentralDatabase();
+    } catch (cleanupError) {
+      console.error("Startup cleanup error:", cleanupError);
     }
 
     process.exitCode = 1;
