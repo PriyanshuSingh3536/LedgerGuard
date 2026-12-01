@@ -42,6 +42,8 @@ export default function TransactionForm({ onCreated }: { onCreated: () => void }
   const inFlight = useRef(false); // double-click guard
   const nextRowId = useRef(3);
 
+  const lastSent = useRef<CreateLedgerTransactionInput | null>(null);
+
   const entries =
     mode === 'simple'
       ? (() => {
@@ -75,6 +77,32 @@ export default function TransactionForm({ onCreated }: { onCreated: () => void }
     setIds(newIds());
   };
 
+  const replayLast = async () => {
+    if (!lastSent.current) return;
+
+    try {
+      const r = await createTransaction(lastSent.current, {
+        simulate: 'none',
+      });
+
+      if (r.outcome === 'already_processed') {
+        notify(
+          'info',
+          'Replay: backend returned the existing transaction. Duplicate detected, nothing new was created.'
+        );
+      } else {
+        notify(
+          'warning',
+          `Replay result was "${r.outcome}", but "already processed" was expected. Check duplicate detection.`
+        );
+      }
+
+      onCreated();
+    } catch (e) {
+      notify('error', (e as Error).message);
+    }
+  };
+
   const submit = async () => {
     if (inFlight.current) return;
 
@@ -92,6 +120,8 @@ export default function TransactionForm({ onCreated }: { onCreated: () => void }
     const problems = validateTransaction(input);
     setErrors(problems);
     if (problems.length > 0) return;
+
+    lastSent.current = input;
 
     if (!reuse) setIds(active);
     inFlight.current = true;
@@ -333,6 +363,16 @@ export default function TransactionForm({ onCreated }: { onCreated: () => void }
           </label>
         ) : (
           <span />
+        )}
+        {import.meta.env.DEV && !isMock() && (
+          <button
+            type="button"
+            onClick={replayLast}
+            disabled={!lastSent.current}
+            className="text-xs text-slate-500 underline disabled:opacity-40"
+          >
+            Dev: resend last request (same Event ID)
+          </button>
         )}
         <button
           onClick={submit}

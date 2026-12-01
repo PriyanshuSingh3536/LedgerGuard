@@ -1,4 +1,4 @@
-import { ApiError, get, getBody, post } from './client';
+import { ApiError, get, getBody, postRaw } from './client';
 import { endpoints } from './endpoints';
 import { getMockOrg, isMock } from './mockSession';
 import type {
@@ -150,8 +150,36 @@ export async function getTransaction(transactionId: string): Promise<LedgerTrans
   return found;
 }
 
-// ---------- Create ----------
-// TODO: Sanjana se duplicate ke exact status code aur message confirm karo, phir yahan badlo
+// ---------- Duplicate detection ----------
+// Backend duplicate par bhi success + same transaction deta hai, isliye response se pehchanna padta hai
+const CLOCK_SKEW_MS = 5000; // frontend aur server ki ghadi mein thoda fark chalta hai
+const DUPLICATE_FLAGS = ['duplicate', 'isDuplicate', 'idempotent', 'idempotentReplay', 'alreadyProcessed', 'replayed'];
+
+function hasDuplicateFlag(body: unknown): boolean {
+  if (!body || typeof body !== 'object') return false;
+  const root = body as Record<string, unknown>;
+  const data = root.data && typeof root.data === 'object' ? (root.data as Record<string, unknown>) : {};
+  return DUPLICATE_FLAGS.some((k) => root[k] === true || data[k] === true);
+}
+
+function parseCreated(body: unknown): LedgerTransaction | undefined {
+  const root = (body ?? {}) as Record<string, unknown>;
+  const data = root.data ?? root;
+  if (!data || typeof data !== 'object') return undefined;
+  const d = data as Record<string, unknown>;
+  const tx = (d.transaction && typeof d.transaction === 'object' ? d.transaction : d) as LedgerTransaction;
+  if (!tx.transactionId) return undefined;
+  const entries = tx.entries ?? (Array.isArray(d.entries) ? (d.entries as LedgerEntry[]) : undefined);
+  return { ...tx, entries };
+}
+
+function isDuplicateResponse(body: unknown, tx: LedgerTransaction | undefined, startedAt: number): boolean {
+  if (hasDuplicateFlag(body)) return true;
+  const created = tx?.createdAt ? Date.parse(tx.createdAt) : NaN;
+  // Transaction request se pehle ban chuki thi, to ye purani wali hai
+  return Number.isFinite(created) && created < startedAt - CLOCK_SKEW_MS;
+}
+
 function mapDuplicate(e: ApiError): CreateResult | null {
   if (e.status !== 409) return null;
   const msg = e.message.toLowerCase();
@@ -191,17 +219,31 @@ export async function createTransaction(
     return { outcome: 'created', transaction };
   }
 
+  const startedAt = Date.now();
+
   try {
-    const transaction = await post<LedgerTransaction>(endpoints.ledger.create, input);
-    return { outcome: 'created', transaction };
+    const res = await postRaw(endpoints.ledger.create, input);
+
+    const transaction = parseCreated(res.body);
+    const duplicate = isDuplicateResponse(res.body, transaction, startedAt);
+
+    return {
+      outcome: duplicate ? 'already_processed' : 'created',
+      transaction,
+    };
+
   } catch (e) {
     if (e instanceof ApiError && e.status !== undefined) {
       const duplicate = mapDuplicate(e);
+
       if (duplicate) return duplicate;
-      // Server ne error response diya = transaction atomic hai, to rolled back
+
       throw new TransactionError(e.message, 'rolled_back');
     }
-    // Koi response nahi (timeout ya network gaya) = outcome pata nahi
-    throw new TransactionError(e instanceof Error ? e.message : 'No response from the server.', 'unknown');
+
+    throw new TransactionError(
+      e instanceof Error ? e.message : 'No response from the server.',
+      'unknown'
+    );
   }
 }

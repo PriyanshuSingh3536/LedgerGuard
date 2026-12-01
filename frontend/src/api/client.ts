@@ -64,3 +64,8 @@ export async function post<T>(url: string, body: unknown): Promise<T> {
   const res = await api.post(url, body);
   return unwrap<T>(res.data);
 }
+
+export async function postRaw(url: string, body: unknown): Promise<{ status: number; body: unknown }> {
+  const res = await api.post(url, body);
+  return { status: res.status, body: res.data };
+}
