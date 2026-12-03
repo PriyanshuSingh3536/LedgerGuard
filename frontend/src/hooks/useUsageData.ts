@@ -1,47 +1,67 @@
 import { useEffect, useState } from 'react';
-import { getUsage } from '../api/usage';
+import { getUsageReport, type CurrencyUsage, type UsageReport, type UsageSummary } from '../api/usage';
 import { useSocket } from '../context/SocketContext';
 import type { UsagePoint } from '../types';
 
+const EMPTY: UsageReport = { points: [], summary: null, currencies: [] };
+
 export function useUsageData(days: number) {
   const { subscribe } = useSocket();
-  const [data, setData] = useState<UsagePoint[]>([]);
+  const [report, setReport] = useState<UsageReport>(EMPTY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Initial history load
+  // Analytics API se history
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError('');
-    getUsage(days)
-      .then((d) => { if (!cancelled) setData(d); })
+    getUsageReport(days)
+      .then((r) => { if (!cancelled) setReport(r); })
       .catch((e: Error) => { if (!cancelled) setError(e.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [days]);
 
-  // Live updates: aaj ke point mein add karo, ya naya din jodo
+  // Live updates: aaj ke point aur summary mein jodte hain
+  // Maanta hai ki usage:update ek delta hai ("itna aur jura"), total nahi. Sanjana se confirm karo.
   useEffect(
     () =>
       subscribe('usage:update', (u) =>
-        setData((prev) => {
-          if (prev.length === 0) return prev;
-          const i = prev.findIndex((p) => p.date === u.date);
+        setReport((prev) => {
+          if (prev.points.length === 0) return prev;
+
+          const points: UsagePoint[] = [...prev.points];
+          const i = points.findIndex((p) => p.date === u.date);
           if (i >= 0) {
-            const next = [...prev];
-            next[i] = {
-              ...next[i],
-              transactions: next[i].transactions + u.transactions,
-              amount: next[i].amount + u.amount,
+            points[i] = {
+              ...points[i],
+              transactions: points[i].transactions + u.transactions,
+              amount: points[i].amount + u.amount,
             };
-            return next;
+          } else {
+            points.push({ ...u });
+            while (points.length > days) points.shift();
           }
-          return [...prev, { ...u }].slice(-days);
+
+          const summary: UsageSummary | null = prev.summary
+            ? {
+                transactions: prev.summary.transactions + u.transactions,
+                amount: prev.summary.amount === null ? null : prev.summary.amount + u.amount,
+              }
+            : null;
+
+          return { ...prev, points, summary };
         })
       ),
     [subscribe, days]
   );
 
-  return { data, loading, error };
+  return {
+    data: report.points,
+    summary: report.summary,
+    currencies: report.currencies as CurrencyUsage[],
+    loading,
+    error,
+  };
 }

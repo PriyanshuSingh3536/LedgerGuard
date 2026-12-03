@@ -18,10 +18,10 @@ export const endpoints: Endpoints = {
   me: '/auth/me',
   register: '/auth/register',
   login: '/auth/login',
-  usage: null, // dashboard stats API abhi backend mein nahi hai
+  usage: '/analytics/usage',
   ledger: {
     list: '/ledger',
-    detail: null, // detail API abhi nahi hai
+    detail: null, // detail API abhi backend mein nahi hai
     create: '/ledger',
   },
 };

@@ -23,7 +23,6 @@ function errorMessage(err: unknown): string {
   return 'Unexpected error.';
 }
 
-// timeout zaroori hai, warna atka hua request kabhi khatam nahi hota
 export const api = axios.create({ baseURL: import.meta.env.VITE_API_URL, timeout: 15000 });
 
 api.interceptors.request.use((config) => {
@@ -44,7 +43,7 @@ api.interceptors.response.use(
   }
 );
 
-// Backend { success, data } bhejta hai; agar wrapper na ho toh poori body wapas
+// Backend { success, data } bhejta hai; wrapper na ho toh poori body wapas
 export function unwrap<T>(body: unknown): T {
   if (body && typeof body === 'object' && 'data' in body) return (body as { data: T }).data;
   return body as T;
@@ -55,6 +54,7 @@ export async function get<T>(url: string, params?: Record<string, unknown>): Pro
   return unwrap<T>(res.data);
 }
 
+// Poori response body (pagination wagairah ke liye)
 export async function getBody(url: string, params?: Record<string, unknown>): Promise<unknown> {
   const res = await api.get(url, { params });
   return res.data;
