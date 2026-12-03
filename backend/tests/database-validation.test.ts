@@ -82,8 +82,6 @@ function runMiddleware(
   console.log("PASS: Active database connection allowed");
 }
 
-console.log("All database validation tests passed!");
-
 // Test 6: Database connection is still connecting.
 {
   const result = runMiddleware(
@@ -96,3 +94,5 @@ console.log("All database validation tests passed!");
   assert.equal(result.nextCalled, false);
   console.log("PASS: Connecting database connection blocked");
 }
+
+console.log("All database validation tests passed!");

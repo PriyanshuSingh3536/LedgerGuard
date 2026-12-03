@@ -1,5 +1,3 @@
-
-import mongoose from "mongoose";
 import type { RequestHandler } from "express";
 
 // Validate the tenant context and database connection.
