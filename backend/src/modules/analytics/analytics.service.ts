@@ -83,23 +83,19 @@ export async function getUsageAnalytics(
     {
       $facet: {
         summary: [
-          {
-            $group: {
-              _id: null,
-              totalTransactions: { $sum: 1 },
-              totalDebit: { $sum: "$debitTotal" },
-              totalCredit: { $sum: "$creditTotal" },
-            },
-          },
-          {
-            $project: {
-              _id: 0,
-              totalTransactions: 1,
-              totalDebit: 1,
-              totalCredit: 1,
-            },
-          },
-        ],
+  {
+    $group: {
+      _id: null,
+      totalTransactions: { $sum: 1 },
+    },
+  },
+  {
+    $project: {
+      _id: 0,
+      totalTransactions: 1,
+    },
+  },
+],
 
         currencyBreakdown: [
           {
@@ -165,9 +161,7 @@ export async function getUsageAnalytics(
     },
     summary: result?.summary?.[0] ?? {
       totalTransactions: 0,
-      totalDebit: 0,
-      totalCredit: 0,
-    },
+   },
     currencyBreakdown: result?.currencyBreakdown ?? [],
     dailyBreakdown: result?.dailyBreakdown ?? [],
   };

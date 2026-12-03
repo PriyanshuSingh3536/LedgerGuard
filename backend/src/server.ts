@@ -22,6 +22,7 @@ import {
   connectCentralDatabase,
   disconnectCentralDatabase,
 } from "./config/central-database.js";
+import { closeAllTenantConnections } from "./config/database.js";
 
 const app = express();
 
@@ -82,6 +83,9 @@ async function startServer(): Promise<void> {
       try {
         await closeSocket();
         console.log("Socket.io and HTTP server closed successfully");
+
+        await closeAllTenantConnections();
+        console.log("All tenant database connections closed successfully");
 
         await disconnectRedis();
         console.log("Redis connection closed successfully");

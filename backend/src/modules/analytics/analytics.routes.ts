@@ -6,6 +6,41 @@ import { resolveTenant } from "../../middleware/tenant.middleware.js";
 import { attachTenantDatabase } from "../../middleware/tenant-db.middleware.js";
 
 import { getUsageAnalytics } from "./analytics.service.js";
+function parseAnalyticsDate(
+  value: string,
+  endOfDay = false
+): Date | null {
+  const dateOnlyPattern = /^(\d{4})-(\d{2})-(\d{2})$/;
+  const match = value.match(dateOnlyPattern);
+
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+
+    const date = new Date(Date.UTC(year, month - 1, day));
+
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
+      return null;
+    }
+
+    if (endOfDay) {
+      date.setUTCHours(23, 59, 59, 999);
+    }
+
+    return date;
+  }
+
+  const date = new Date(value);
+
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+
 
 const router = Router();
 
@@ -42,33 +77,18 @@ router.get("/usage", async (req, res) => {
     return;
   }
 
-  const isDateOnly = /^\d{4}-\d{2}-\d{2}$/;
+  const from = parseAnalyticsDate(fromParam);
+  const to = parseAnalyticsDate(toParam, true);
 
-  const from = new Date(
-    isDateOnly.test(fromParam)
-      ? `${fromParam}T00:00:00.000Z`
-      : fromParam
-  );
+  if (!from || !to || from > to) {
+   res.status(400).json({
+    success: false,
+    message: "Invalid analytics date range",
+  });
+  return;
+}
 
-  const to = new Date(
-    isDateOnly.test(toParam)
-      ? `${toParam}T23:59:59.999Z`
-      : toParam
-  );
-
-  if (
-    !Number.isFinite(from.getTime()) ||
-    !Number.isFinite(to.getTime()) ||
-    from > to
-  ) {
-    res.status(400).json({
-      success: false,
-      message: "Invalid analytics date range",
-    });
-    return;
-  }
-
-  try {
+try {
     const analytics = await getUsageAnalytics(
       organizationId,
       from,

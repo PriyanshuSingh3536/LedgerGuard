@@ -78,10 +78,22 @@ export function emitToTenant(
   payload: TransactionUpdate | UsageUpdate
 ): void {
   if (!io) {
+    console.warn("[Socket.IO] Server not initialized. Event skipped:", event);
     return;
   }
 
-  io.to(`tenant:${organizationId}`).emit(event, payload);
+  const room = `tenant:${organizationId}`;
+  const roomSize = io.sockets.adapter.rooms.get(room)?.size ?? 0;
+
+  console.log("[Socket.IO] Emitting event:", {
+    event,
+    room,
+    connectedSockets: roomSize,
+    transactionId:
+      "transactionId" in payload ? payload.transactionId : undefined,
+  });
+
+  io.to(room).emit(event, payload);
 }
 
 export function closeSocket(): Promise<void> {

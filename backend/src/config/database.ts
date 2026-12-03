@@ -92,3 +92,25 @@ export async function closeTenantConnection(
   const connection = await connectionPromise;
   await connection.close();
 }
+// Close all active tenant database connections during shutdown.
+export async function closeAllTenantConnections(): Promise<void> {
+  const connections = [...tenantConnections.values()];
+
+  // Prevent new requests from reusing connections being closed.
+  tenantConnections.clear();
+
+  const results = await Promise.allSettled(
+    connections.map(async (connectionPromise) => {
+      const connection = await connectionPromise;
+      await connection.close();
+    })
+  );
+
+  const failed = results.find(
+    (result) => result.status === "rejected"
+  );
+
+  if (failed?.status === "rejected") {
+    throw failed.reason;
+  }
+}

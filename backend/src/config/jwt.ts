@@ -9,7 +9,7 @@ import { env } from "./env.js";
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
 
 // Resolve the backend root directory.
-const backendRoot = resolve(currentDirectory, "../../..");
+const backendRoot = resolve(currentDirectory, "../..");
 
 // Resolve RSA key file paths.
 const privateKeyPath = resolve(
