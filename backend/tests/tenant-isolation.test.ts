@@ -46,6 +46,7 @@ function runMiddleware(
 // Test 1: Same tenant should be allowed.
 {
   const result = runMiddleware("org-123", "org-123");
+
   assert.equal(result.nextCalled, true);
   console.log("PASS: Same tenant access allowed");
 }
@@ -53,6 +54,7 @@ function runMiddleware(
 // Test 2: Different tenant should be blocked.
 {
   const result = runMiddleware("org-123", "org-456");
+
   assert.equal(result.statusCode, 403);
   assert.equal(result.nextCalled, false);
   console.log("PASS: Cross-tenant access blocked");
@@ -61,6 +63,7 @@ function runMiddleware(
 // Test 3: Missing tenant context should be blocked.
 {
   const result = runMiddleware(undefined, "org-123");
+
   assert.equal(result.statusCode, 401);
   assert.equal(result.nextCalled, false);
   console.log("PASS: Missing tenant context blocked");
@@ -69,6 +72,7 @@ function runMiddleware(
 // Test 4: Missing resource organization ID.
 {
   const result = runMiddleware("org-123");
+
   assert.equal(result.statusCode, 400);
   assert.equal(result.nextCalled, false);
   console.log("PASS: Missing resource organization ID blocked");
@@ -76,15 +80,59 @@ function runMiddleware(
 
 // Test 5: Missing authentication should be blocked.
 {
-  const result = runMiddleware(
-    "org-123",
-    "org-123",
-    null
-  );
+  const result = runMiddleware("org-123", "org-123", null);
 
   assert.equal(result.statusCode, 401);
   assert.equal(result.nextCalled, false);
   console.log("PASS: Missing authentication blocked");
+}
+
+// Test 6: Authenticated organization and tenant context mismatch.
+{
+  const result = runMiddleware(
+    "org-123",
+    "org-123",
+    { organizationId: "org-456" }
+  );
+
+  assert.equal(result.statusCode, 403);
+  assert.equal(result.nextCalled, false);
+  console.log("PASS: Authenticated tenant mismatch blocked");
+}
+
+// Test 7: Missing authenticated organization ID.
+{
+  const result = runMiddleware(
+    "org-123",
+    "org-123",
+    {}
+  );
+
+  assert.equal(result.statusCode, 403);
+  assert.equal(result.nextCalled, false);
+  console.log("PASS: Missing authenticated organization ID blocked");
+}
+
+// Test 8: Empty resource organization ID.
+{
+  const result = runMiddleware("org-123", "");
+
+  assert.equal(result.statusCode, 400);
+  assert.equal(result.nextCalled, false);
+  console.log("PASS: Empty resource organization ID blocked");
+}
+
+// Test 9: Non-string authenticated organization ID.
+{
+  const result = runMiddleware(
+    "org-123",
+    "org-123",
+    { organizationId: 123 }
+  );
+
+  assert.equal(result.statusCode, 403);
+  assert.equal(result.nextCalled, false);
+  console.log("PASS: Invalid authenticated organization ID blocked");
 }
 
 console.log("All tenant isolation tests passed!");
