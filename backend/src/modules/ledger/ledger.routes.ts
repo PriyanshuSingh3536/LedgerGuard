@@ -75,6 +75,7 @@ router.get("/", async (req, res) => {
     res.status(403).json({
       success: false,
       message: "Tenant context is required",
+      traceId: req.traceId,
     });
     return;
   }
@@ -89,6 +90,7 @@ router.get("/", async (req, res) => {
     res.status(400).json({
       success: false,
       message: "Page and limit must be valid numbers",
+      traceId: req.traceId,
     });
     return;
   }
@@ -106,6 +108,7 @@ router.get("/", async (req, res) => {
     res.status(400).json({
       success: false,
       message: "Page must be positive and limit must be between 1 and 100",
+      traceId: req.traceId,
     });
     return;
   }
@@ -128,6 +131,7 @@ router.get("/", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Unable to retrieve ledger transactions",
+      traceId: req.traceId,
     });
   }
 });
@@ -141,6 +145,7 @@ router.post("/", async (req, res) => {
     res.status(403).json({
       success: false,
       message: "Tenant context is required",
+      traceId: req.traceId,
     });
     return;
   }
@@ -149,6 +154,7 @@ router.post("/", async (req, res) => {
     res.status(400).json({
       success: false,
       message: "Invalid ledger transaction request body",
+      traceId: req.traceId,
     });
     return;
   }
@@ -191,6 +197,7 @@ router.post("/", async (req, res) => {
       res.status(400).json({
         success: false,
         message,
+        traceId: req.traceId,
       });
       return;
     }
@@ -199,6 +206,7 @@ router.post("/", async (req, res) => {
       res.status(409).json({
         success: false,
         message,
+        traceId: req.traceId,
       });
       return;
     }
@@ -208,6 +216,7 @@ router.post("/", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Unable to process ledger transaction",
+      traceId: req.traceId,
     });
   }
 });

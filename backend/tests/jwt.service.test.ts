@@ -66,3 +66,39 @@ assert.throws(
 console.log("PASS: JWT with invalid payload is rejected");
 
 console.log("All JWT service tests passed!");
+
+// Test 6: Reject an expired RS256 token.
+const expiredToken = jwt.sign(
+  payload,
+  privateKey,
+  {
+    algorithm: "RS256",
+    expiresIn: "-1s",
+  },
+);
+
+assert.throws(
+  () => verifyToken(expiredToken),
+  /jwt expired/,
+);
+
+console.log("PASS: Expired JWT is rejected");
+
+// Test 7: Reject a token signed with HS256.
+const hs256Token = jwt.sign(
+  payload,
+  "test-secret",
+  {
+    algorithm: "HS256",
+    expiresIn: "1h",
+  },
+);
+
+assert.throws(
+  () => verifyToken(hs256Token),
+  /invalid algorithm/,
+);
+
+console.log("PASS: HS256 token is rejected");
+
+console.log("All 7 JWT security tests passed!");

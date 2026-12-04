@@ -84,6 +84,7 @@ router.get("/usage", async (req, res) => {
    res.status(400).json({
     success: false,
     message: "Invalid analytics date range",
+    traceId: req.traceId,
   });
   return;
 }

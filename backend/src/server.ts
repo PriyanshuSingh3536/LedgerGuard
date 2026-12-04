@@ -33,6 +33,7 @@ app.use(
     origin: env.CORS_ORIGIN ?? "http://localhost:5173",
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     allowedHeaders: ["Content-Type", "Authorization"],
+    exposedHeaders: ["X-Trace-Id"],
   })
 );
 app.use(traceRequests);

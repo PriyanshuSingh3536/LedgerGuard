@@ -374,6 +374,23 @@ async function runTests(): Promise<void> {
 
   console.log("PASS: Invalid ledger entry side is rejected");
 
+   // Test 6E: Minimum ledger entries validation.
+  resetTestState();
+
+  const insufficientEntriesInput = validInput();
+  insufficientEntriesInput.entries = [
+    insufficientEntriesInput.entries[0],
+  ];
+
+  await assert.rejects(
+    createLedgerTransaction("company-A", insufficientEntriesInput),
+    /At least two ledger entries are required/
+  );
+
+  assert.equal(connectionCalls, 0);
+
+  console.log("PASS: Transaction with fewer than two entries is rejected");
+
 
   // Test 7: Entry insertion failure triggers rollback.
   resetTestState();
