@@ -82,7 +82,7 @@ function store(): LedgerTransaction[] {
   return stores[org];
 }
 
-// ---------- Real response ko parse karna ----------
+// ---------- Real response parse karna ----------
 function parseLedgerPage(body: unknown, page: number, limit: number): LedgerPage {
   const root = (body ?? {}) as Record<string, unknown>;
   const data = root.data ?? root;
@@ -143,7 +143,7 @@ export async function getTransaction(transactionId: string): Promise<LedgerTrans
   const build = endpoints.ledger.detail;
   if (build) return get<LedgerTransaction>(build(transactionId));
 
-  // Detail API nahi hai, isliye latest 100 records mein se dhoondhte hain
+  // Detail API nahi hai, isliye latest 100 records mein dhoondhte hain
   const { transactions } = await listTransactions(1, 100);
   const found = transactions.find((t) => t.transactionId === transactionId);
   if (!found) throw new Error('Transaction not found in the latest 100 records.');
@@ -151,8 +151,8 @@ export async function getTransaction(transactionId: string): Promise<LedgerTrans
 }
 
 // ---------- Duplicate detection ----------
-// Backend duplicate par bhi success + same transaction deta hai, isliye response se pehchanna padta hai
-const CLOCK_SKEW_MS = 5000; // frontend aur server ki ghadi mein thoda fark chalta hai
+// Backend duplicate par bhi success + same transaction deta hai (409 nahi), isliye response se pehchanna padta hai
+const CLOCK_SKEW_MS = 5000;
 const DUPLICATE_FLAGS = ['duplicate', 'isDuplicate', 'idempotent', 'idempotentReplay', 'alreadyProcessed', 'replayed'];
 
 function hasDuplicateFlag(body: unknown): boolean {
@@ -180,6 +180,7 @@ function isDuplicateResponse(body: unknown, tx: LedgerTransaction | undefined, s
   return Number.isFinite(created) && created < startedAt - CLOCK_SKEW_MS;
 }
 
+// 409 ka purana raasta (agar backend kabhi badle)
 function mapDuplicate(e: ApiError): CreateResult | null {
   if (e.status !== 409) return null;
   const msg = e.message.toLowerCase();
@@ -188,6 +189,7 @@ function mapDuplicate(e: ApiError): CreateResult | null {
   return null;
 }
 
+// ---------- Create ----------
 export async function createTransaction(
   input: CreateLedgerTransactionInput,
   opts?: { simulate?: SimulateMode }
@@ -219,31 +221,21 @@ export async function createTransaction(
     return { outcome: 'created', transaction };
   }
 
+  // Real backend
   const startedAt = Date.now();
-
   try {
     const res = await postRaw(endpoints.ledger.create, input);
-
     const transaction = parseCreated(res.body);
     const duplicate = isDuplicateResponse(res.body, transaction, startedAt);
-
-    return {
-      outcome: duplicate ? 'already_processed' : 'created',
-      transaction,
-    };
-
+    return { outcome: duplicate ? 'already_processed' : 'created', transaction };
   } catch (e) {
     if (e instanceof ApiError && e.status !== undefined) {
       const duplicate = mapDuplicate(e);
-
       if (duplicate) return duplicate;
-
+      // Server ne error response diya = transaction atomic hai, to rolled back
       throw new TransactionError(e.message, 'rolled_back');
     }
-
-    throw new TransactionError(
-      e instanceof Error ? e.message : 'No response from the server.',
-      'unknown'
-    );
+    // Koi response nahi (timeout ya network gaya) = outcome pata nahi
+    throw new TransactionError(e instanceof Error ? e.message : 'No response from the server.', 'unknown');
   }
 }

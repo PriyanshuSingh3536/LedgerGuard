@@ -121,16 +121,56 @@ export default function Dashboard() {
         {usage.error && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700">{usage.error}</p>}
 
         {!usage.loading && !usage.error && usage.data.length > 0 && (
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-xl bg-white p-4 shadow-sm">
-              <h4 className="mb-3 text-sm font-medium">Transactions per day</h4>
-              <TransactionsLine data={usage.data} />
+          <>
+            <div className="mb-4 grid gap-4 sm:grid-cols-3">
+              <StatCard
+                label="Transactions in period"
+                value={usage.summary?.transactions ?? usage.data.reduce((s, p) => s + p.transactions, 0)}
+              />
+              <StatCard
+                label="Daily average"
+                value={Math.round(
+                  (usage.summary?.transactions ?? usage.data.reduce((s, p) => s + p.transactions, 0)) / usage.data.length
+                )}
+              />
+              <StatCard label="Currencies used" value={usage.currencies.length} />
             </div>
-            <div className="rounded-xl bg-white p-4 shadow-sm">
-              <h4 className="mb-3 text-sm font-medium">Amount per day (INR)</h4>
-              <RevenueBar data={usage.data} />
+
+            {usage.currencies.length > 0 && (
+              <div className="mb-4 rounded-xl bg-white p-4 shadow-sm">
+                <h4 className="mb-3 text-sm font-medium">Usage by currency</h4>
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200 text-slate-500">
+                    <tr>
+                      <th className="py-2 font-medium">Currency</th>
+                      <th className="py-2 text-right font-medium">Transactions</th>
+                      <th className="py-2 text-right font-medium">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {usage.currencies.map((c) => (
+                      <tr key={c.currency} className="border-b border-slate-100">
+                        <td className="py-2 font-medium">{c.currency}</td>
+                        <td className="py-2 text-right">{c.transactions}</td>
+                        <td className="py-2 text-right">{formatMoney(c.amount, c.currency)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="rounded-xl bg-white p-4 shadow-sm">
+                <h4 className="mb-3 text-sm font-medium">Transactions per day</h4>
+                <TransactionsLine data={usage.data} />
+              </div>
+              <div className="rounded-xl bg-white p-4 shadow-sm">
+                <h4 className="mb-3 text-sm font-medium">Amount per day (INR)</h4>
+                <RevenueBar data={usage.data} />
+              </div>
             </div>
-          </div>
+          </>
         )}
 
         <div className="mt-4">

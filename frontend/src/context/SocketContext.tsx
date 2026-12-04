@@ -85,7 +85,10 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     socket.on('disconnect', () => setStatus('offline'));
     socket.on('connect_error', () => setStatus('offline'));
     socket.io.on('reconnect_attempt', () => setStatus('connecting'));
-    socket.onAny((event: string, payload: unknown) => emit(event, payload));
+    socket.onAny((event: string, payload: unknown) => {
+      if (import.meta.env.DEV) console.debug('[socket]', event, payload);
+      emit(event, payload);
+    });
 
     return () => {
       socket.disconnect();
