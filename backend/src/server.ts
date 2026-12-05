@@ -11,6 +11,7 @@ import authRoutes from "./modules/auth/auth.routes.js";
 import tenantRoutes from "./modules/tenant/tenant.routes.js";
 import ledgerRoutes from "./modules/ledger/ledger.routes.js";
 import analyticsRoutes from "./modules/analytics/analytics.routes.js";
+import billingRoutes from "./modules/billing/billing.routes.js";
 import { traceRequests } from "./middleware/trace.middleware.js";
 
 import {
@@ -53,6 +54,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/tenant", tenantRoutes);
 app.use("/api/ledger", ledgerRoutes);
 app.use("/api/analytics", analyticsRoutes);
+app.use("/api/billing", billingRoutes);
 
 // Create HTTP server and attach Socket.io
 const server = createServer(app);
