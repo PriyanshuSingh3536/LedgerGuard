@@ -7,6 +7,7 @@ import { useUsageData } from '../hooks/useUsageData';
 import { formatDateTime } from '../utils/format';
 import { formatMoney } from '../utils/money';
 import { summarizeByCurrency, transactionTotal } from '../utils/summarize';
+import LivePulse from '../components/LivePulse';
 
 function StatCard({ label, value }: { label: string; value: string | number }) {
   return (
@@ -173,7 +174,8 @@ export default function Dashboard() {
           </>
         )}
 
-        <div className="mt-4">
+        <div className="mt-4 space-y-4">
+          <LivePulse />
           <LiveFeed />
         </div>
       </div>

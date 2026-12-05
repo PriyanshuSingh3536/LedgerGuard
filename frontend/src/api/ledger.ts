@@ -9,6 +9,7 @@ import type {
   LedgerTransaction,
   Pagination,
 } from '../types/ledger';
+import { sanitizeTransaction } from '../utils/sanitize';
 
 export type SimulateMode = 'none' | 'rollback' | 'timeout' | 'timeout_saved' | 'processing';
 export type FailureKind = 'rolled_back' | 'unknown';
@@ -97,7 +98,7 @@ function parseLedgerPage(body: unknown, page: number, limit: number): LedgerPage
     pag = d.pagination ?? pag;
   }
 
-  const transactions = Array.isArray(list) ? (list as LedgerTransaction[]) : [];
+  const transactions = Array.isArray(list) ? (list as LedgerTransaction[]).map(sanitizeTransaction) : [];
   const p = (pag ?? {}) as Partial<Pagination>;
   return {
     transactions,
@@ -170,7 +171,7 @@ function parseCreated(body: unknown): LedgerTransaction | undefined {
   const tx = (d.transaction && typeof d.transaction === 'object' ? d.transaction : d) as LedgerTransaction;
   if (!tx.transactionId) return undefined;
   const entries = tx.entries ?? (Array.isArray(d.entries) ? (d.entries as LedgerEntry[]) : undefined);
-  return { ...tx, entries };
+  return sanitizeTransaction({ ...tx, entries });
 }
 
 function isDuplicateResponse(body: unknown, tx: LedgerTransaction | undefined, startedAt: number): boolean {

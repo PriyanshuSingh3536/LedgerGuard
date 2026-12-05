@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { cleanText } from '../utils/sanitize';
 
 let token: string | null = null;
 export const setToken = (t: string | null) => { token = t; };
@@ -15,7 +16,7 @@ export class ApiError extends Error {
 function errorMessage(err: unknown): string {
   if (axios.isAxiosError(err)) {
     const msg = (err.response?.data as { message?: unknown } | undefined)?.message;
-    if (typeof msg === 'string' && msg) return msg;
+    if (typeof msg === 'string' && msg) return cleanText(msg);
     if (err.code === 'ECONNABORTED') return 'The request timed out.';
     if (!err.response) return 'Cannot reach the server.';
     return `Request failed (${err.response.status}).`;

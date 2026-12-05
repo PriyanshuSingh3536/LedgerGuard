@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSocket } from '../context/SocketContext';
 import type { TransactionUpdate, TxStatus } from '../types/socket';
 import { formatMoney } from '../utils/money';
+import SafeText from './SafeText';
 
 const badge: Record<TxStatus, string> = {
   success: 'bg-green-100 text-green-700',
@@ -40,7 +41,7 @@ export default function LiveFeed() {
         <ul className="divide-y divide-slate-100">
           {events.map((e) => (
             <li key={e.transactionId} className="flex items-center justify-between gap-3 py-2 text-sm">
-              <span className="font-mono text-xs text-slate-500">{e.transactionId}</span>
+              <span className="font-mono text-xs text-slate-500"><SafeText value={e.transactionId} /></span>
               <span className="font-medium">{formatMoney(e.amount, e.currency)}</span>
               <span className={`rounded px-2 py-0.5 text-xs font-medium ${badge[e.status]}`}>
                 {label[e.status]}
