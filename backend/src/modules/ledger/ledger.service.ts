@@ -140,7 +140,7 @@ function startLockHeartbeat(
 }
 
 // Create a ledger transaction atomically for a tenant.
-export async function createLedgerTransaction(
+export async function createLedgerTransactionWithResult(
   organizationId: string,
   input: CreateLedgerTransactionInput
 ) {
@@ -188,7 +188,7 @@ export async function createLedgerTransaction(
       );
     }
 
-    return existingTransaction;
+    return { transaction: existingTransaction, duplicate: true };
   }
 
   // Recover a transaction committed before Redis completion.
@@ -201,7 +201,7 @@ export async function createLedgerTransaction(
         input.eventId
       );
 
-      return existingTransaction;
+      return { transaction: existingTransaction, duplicate: true };
     }
 
     throw new Error("This event is already being processed");
@@ -234,7 +234,7 @@ export async function createLedgerTransaction(
       idempotencyResult.token
     );
 
-    return existingTransaction;
+    return { transaction: existingTransaction, duplicate: true };
   }
 
   // Acquire a distributed lock.
@@ -384,7 +384,7 @@ export async function createLedgerTransaction(
       }
     }
 
-    return committedTransaction;
+    return { transaction: committedTransaction, duplicate: false };
   } catch (error) {
     // Release the idempotency claim only if MongoDB
     // has not committed the transaction.
@@ -424,6 +424,18 @@ export async function createLedgerTransaction(
   }
 }
 
+// Backward-compatible service function: returns the transaction document.
+export async function createLedgerTransaction(
+  organizationId: string,
+  input: CreateLedgerTransactionInput
+) {
+  const result = await createLedgerTransactionWithResult(
+    organizationId,
+    input
+  );
+
+  return result.transaction;
+}
 // Retrieve paginated ledger transactions for a tenant.
 export async function getLedgerTransactions(
   organizationId: string,

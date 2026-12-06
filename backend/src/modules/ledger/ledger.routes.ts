@@ -6,7 +6,7 @@ import { resolveTenant } from "../../middleware/tenant.middleware.js";
 import { attachTenantDatabase } from "../../middleware/tenant-db.middleware.js";
 
 import {
-  createLedgerTransaction,
+  createLedgerTransactionWithResult,
   getLedgerTransactions,
 } from "./ledger.service.js";
 
@@ -160,7 +160,7 @@ router.post("/", async (req, res) => {
   }
 
   try {
-    const transaction = await createLedgerTransaction(
+    const result = await createLedgerTransactionWithResult(
       organizationId,
       req.body
     );
@@ -168,7 +168,10 @@ router.post("/", async (req, res) => {
     res.status(200).json({
       success: true,
       message: "Ledger transaction processed successfully",
-      data: transaction,
+      data: {
+        transaction: result.transaction,
+        duplicate: result.duplicate,
+      },
     });
   } catch (error) {
     const message =
