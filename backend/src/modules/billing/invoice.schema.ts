@@ -87,34 +87,58 @@ export const invoiceSchema = new Schema<Invoice>(
       type: Number,
       required: true,
       min: 0,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Subtotal must be a safe integer",
+      },
     },
     taxAmount: {
       type: Number,
       required: true,
       min: 0,
       default: 0,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Tax amount must be a safe integer",
+      },
     },
     discountAmount: {
       type: Number,
       required: true,
       min: 0,
       default: 0,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Discount amount must be a safe integer",
+      },
     },
     totalAmount: {
       type: Number,
       required: true,
       min: 1,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Total amount must be a safe integer",
+      },
     },
     amountPaid: {
       type: Number,
       required: true,
       min: 0,
       default: 0,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Amount paid must be a safe integer",
+      },
     },
     balanceDue: {
       type: Number,
       required: true,
       min: 0,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Balance due must be a safe integer",
+      },
     },
     status: {
       type: String,

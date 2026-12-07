@@ -101,7 +101,19 @@ function isRecordPaymentInput(
   );
 }
 
-// Check whether MongoDB returned a duplicate-key error.
+// Check whether MongoDB returned a duplicate invoice-number error.
+function isInvoiceNumberDuplicateError(
+  error: unknown
+): boolean {
+  return (
+    isRecord(error) &&
+    error.code === 11000 &&
+    isRecord(error.keyPattern) &&
+    error.keyPattern.invoiceNumber === 1
+  );
+}
+
+// Check whether MongoDB returned a duplicate payment-key error.
 function isDuplicateKeyError(error: unknown): boolean {
   return (
     isRecord(error) &&
@@ -183,10 +195,10 @@ router.post("/invoices", async (req, res) => {
       return;
     }
 
-    if (
-      message === "Invoice number already exists" ||
-      isDuplicateKeyError(error)
-    ) {
+   if (
+  message === "Invoice number already exists" ||
+  isInvoiceNumberDuplicateError(error)
+) {
       res.status(409).json({
         success: false,
         message: "Invoice number already exists",
@@ -322,15 +334,17 @@ router.post("/payments", async (req, res) => {
   }
 
   try {
-    const payment = await recordPayment(
+    const result = await recordPayment(
       organizationId,
       req.body
     );
 
-    res.status(201).json({
+    res.status(result.duplicate ? 200 : 201).json({
       success: true,
-      message: "Payment recorded successfully",
-      data: payment,
+      message: result.duplicate
+        ? "Payment already recorded"
+        : "Payment recorded successfully",
+      data: result.payment,
       traceId: req.traceId,
     });
   } catch (error) {

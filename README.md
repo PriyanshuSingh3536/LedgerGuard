@@ -324,6 +324,145 @@ All protected APIs require:
 Authorization: Bearer <JWT_TOKEN>
 ```
 
+### Billing
+
+All billing endpoints require JWT authentication and are scoped to the authenticated tenant. Each tenant's invoices and payment records are stored in its isolated tenant database.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/billing/invoices` | Create an invoice |
+| GET | `/api/billing/invoices` | Retrieve paginated invoices |
+| POST | `/api/billing/payments` | Record an internal payment |
+
+#### Create Invoice
+
+`POST /api/billing/invoices`
+
+Example request:
+
+```json
+{
+  "invoiceNumber": "INV-2026-001",
+  "customerId": "customer-001",
+  "customerName": "Example Customer",
+  "customerEmail": "customer@example.com",
+  "currency": "INR",
+  "lineItems": [
+    {
+      "description": "Software Development Service",
+      "quantity": 2,
+      "unitAmount": 50000
+    }
+  ],
+  "taxAmount": 18000,
+  "discountAmount": 5000,
+  "issueDate": "2026-12-01",
+  "dueDate": "2026-12-31"
+}
+```
+
+The backend calculates:
+
+- Line item amounts using quantity and unit amount.
+- Invoice subtotal.
+- Tax and discount amounts.
+- Final invoice total.
+- Initial amount paid and balance due.
+
+New invoices are created with `issued` status.
+
+All monetary amounts must be non-negative safe integers, except the final invoice total, which must be positive. Amounts use integer minor currency units. For INR, `50000` represents ₹500.00.
+
+Invoice numbers must be unique within the tenant.
+
+#### Retrieve Invoices
+
+`GET /api/billing/invoices`
+
+Supported query parameters:
+
+| Parameter | Description | Default |
+|---|---|---|
+| `page` | Page number (positive integer) | `1` |
+| `limit` | Records per page (1–100) | `10` |
+| `status` | Filter by invoice status | All statuses |
+| `customerId` | Filter by customer ID | All customers |
+
+Example:
+
+`GET /api/billing/invoices?page=1&limit=10&status=issued&customerId=customer-001`
+
+Supported invoice statuses:
+
+- `draft`
+- `issued`
+- `partially_paid`
+- `paid`
+- `overdue`
+- `cancelled`
+
+#### Record Payment
+
+`POST /api/billing/payments`
+
+Example request:
+
+```json
+{
+  "invoiceId": "invoice-object-id",
+  "paymentId": "payment-001",
+  "idempotencyKey": "payment-request-001",
+  "amount": 50000,
+  "currency": "INR",
+  "method": "bank_transfer",
+  "status": "successful",
+  "reference": "BANK-REF-001",
+  "notes": "Payment against invoice"
+}
+```
+
+Supported payment methods:
+
+- `cash`
+- `bank_transfer`
+- `cheque`
+- `other`
+
+Supported payment statuses:
+
+- `successful`
+- `failed`
+
+Payment processing behavior:
+
+- Verifies that the invoice exists and can accept payments.
+- Checks that payment currency matches invoice currency.
+- Prevents payments exceeding the outstanding invoice balance.
+- Updates invoice payment totals and status for successful payments.
+- Does not change invoice balances for failed payments.
+- Stores the payment record and updates the invoice within a MongoDB transaction.
+- Uses unique payment identifiers and idempotency keys to prevent duplicate payment recording.
+
+An identical retry returns HTTP `200` with the existing payment record instead of recording the payment again. A new payment returns HTTP `201`.
+
+**Note:** This endpoint records an internal payment status. It does not initiate or independently verify transactions through an external payment gateway.
+
+#### Billing Response Codes
+
+| HTTP Status | Meaning |
+|---|---|
+| `200` | Invoice list retrieved or duplicate payment retry recognized |
+| `201` | Invoice or payment successfully created |
+| `400` | Invalid request body, query parameter, or financial input |
+| `401` | Authentication required or invalid |
+| `403` | Tenant context required |
+| `404` | Invoice not found |
+| `409` | Duplicate invoice number, payment conflict, currency mismatch, or overpayment |
+| `500` | Unexpected server error |
+
+Billing API responses include a `traceId` for request tracing and troubleshooting.
+```
+
 ## 11. Real-Time Communication
 
 The backend uses Socket.io for real-time updates.

@@ -12,19 +12,29 @@ let rollbackCount = 0;
 let endSessionCount = 0;
 
 let existingPayment: any = null;
+let paymentIdMatch: any = null;
+let idempotencyMatch: any = null;
 let invoiceRecord: any = null;
 let createError: Error | null = null;
+let duplicateKeyError: Error | null = null;
+let recoverPaymentAfterDuplicate = false;
+
+// Preserve the original transaction behavior for every test.
+const originalWithTransaction = async (
+  callback: () => Promise<void>
+): Promise<void> => {
+  try {
+    await callback();
+    commitCount++;
+  } catch (error) {
+    rollbackCount++;
+    throw error;
+  }
+};
 
 const fakeSession = {
-  withTransaction: async (callback: () => Promise<void>) => {
-    try {
-      await callback();
-      commitCount++;
-    } catch (error) {
-      rollbackCount++;
-      throw error;
-    }
-  },
+  withTransaction: originalWithTransaction,
+
   endSession: async () => {
     endSessionCount++;
   },
@@ -43,8 +53,16 @@ function resetTestState(): void {
   commitCount = 0;
   rollbackCount = 0;
   endSessionCount = 0;
+
   existingPayment = null;
+  paymentIdMatch = null;
+  idempotencyMatch = null;
   createError = null;
+  duplicateKeyError = null;
+  recoverPaymentAfterDuplicate = false;
+
+  // Restore transaction behavior before every test.
+  fakeSession.withTransaction = originalWithTransaction;
 
   invoiceRecord = {
     _id: "invoice-101",
@@ -54,6 +72,7 @@ function resetTestState(): void {
     amountPaid: 0,
     balanceDue: 10000,
     status: "issued",
+
     save: async () => {
       invoiceSaveCalls++;
     },
@@ -82,24 +101,51 @@ mock.module("../src/modules/billing/billing.model.js", {
       },
 
       PaymentModel: {
-        findOne: () => ({
-          session: async () => {
-            paymentFindCalls++;
-            return existingPayment;
-          },
-        }),
+        findOne: (query: any) => {
+  paymentFindCalls++;
+
+  const matchedPayment = query.paymentId
+    ? paymentIdMatch ?? existingPayment
+    : query.idempotencyKey
+      ? idempotencyMatch ?? existingPayment
+      : existingPayment;
+
+  return {
+    session: async () => {
+      return recoverPaymentAfterDuplicate
+        ? null
+        : matchedPayment;
+    },
+
+    then: (
+      resolve: (value: any) => any,
+      reject?: (reason: any) => any
+    ) => {
+      return Promise.resolve(matchedPayment).then(
+        resolve,
+        reject
+      );
+    },
+  };
+},
 
         create: async (documents: any[]) => {
           paymentCreateCalls++;
+
+          if (duplicateKeyError) {
+            throw duplicateKeyError;
+          }
 
           if (createError) {
             throw createError;
           }
 
-          return [{
-            ...documents[0],
-            _id: "payment-document-101",
-          }];
+          return [
+            {
+              ...documents[0],
+              _id: "payment-document-101",
+            },
+          ];
         },
       },
     }),
@@ -128,7 +174,8 @@ async function runTests(): Promise<void> {
 
   const result = await recordPayment("company-A", validInput());
 
-  assert.equal(result.paymentId, "PAY-101");
+  assert.equal(result.payment.paymentId, "PAY-101");
+  assert.equal(result.duplicate, false);
   assert.equal(invoiceRecord.amountPaid, 4000);
   assert.equal(invoiceRecord.balanceDue, 6000);
   assert.equal(invoiceRecord.status, "partially_paid");
@@ -226,9 +273,11 @@ async function runTests(): Promise<void> {
     /Cannot record payment for an invoice with draft status/
   );
 
+  assert.equal(paymentCreateCalls, 0);
+
   console.log("PASS: Draft invoice payment is rejected");
 
-  // Test 8: Duplicate identical request is idempotent.
+  // Test 8: Identical duplicate request is idempotent.
   resetTestState();
 
   existingPayment = {
@@ -242,13 +291,49 @@ async function runTests(): Promise<void> {
     validInput()
   );
 
-  assert.equal(duplicateResult._id, "existing-payment-101");
+  assert.equal(
+    duplicateResult.payment._id,
+    "existing-payment-101"
+  );
+  assert.equal(duplicateResult.duplicate, true);
   assert.equal(paymentCreateCalls, 0);
   assert.equal(invoiceSaveCalls, 0);
 
   console.log("PASS: Duplicate payment retry does not create another payment");
 
-  // Test 9: Payment creation failure rolls back invoice update.
+  // Test 9: Concurrent duplicate request recovers existing payment.
+  resetTestState();
+
+  existingPayment = {
+    ...validInput(),
+    _id: "concurrent-payment-101",
+  };
+
+  recoverPaymentAfterDuplicate = true;
+
+  duplicateKeyError = Object.assign(
+    new Error("E11000 duplicate key error"),
+    { code: 11000 }
+  );
+
+  const concurrentResult = await recordPayment(
+    "company-A",
+    validInput()
+  );
+
+  assert.equal(
+    concurrentResult.payment._id,
+    "concurrent-payment-101"
+  );
+  assert.equal(concurrentResult.duplicate, true);
+  assert.equal(paymentCreateCalls, 1);
+  assert.equal(paymentFindCalls, 4);
+  assert.equal(rollbackCount, 1);
+  assert.equal(endSessionCount, 1);
+
+  console.log("PASS: Concurrent duplicate payment is recovered");
+
+  // Test 10: Payment creation failure rolls back invoice update.
   resetTestState();
 
   createError = new Error("Payment storage failed");
@@ -263,7 +348,7 @@ async function runTests(): Promise<void> {
 
   console.log("PASS: Payment storage failure rolls back transaction");
 
-  // Test 10: Invalid payment amount rejected before DB access.
+  // Test 11: Invalid payment amount rejected before DB access.
   resetTestState();
 
   const invalidAmount = validInput();
@@ -277,6 +362,33 @@ async function runTests(): Promise<void> {
   assert.equal(connectionCalls, 0);
 
   console.log("PASS: Invalid payment amount is rejected");
+
+    // Test 12: Different records matching paymentId and idempotencyKey are rejected.
+  resetTestState();
+
+  paymentIdMatch = {
+    ...validInput(),
+    paymentId: "PAY-101",
+    idempotencyKey: "IDEMP-OLD",
+    _id: "payment-record-A",
+  };
+
+  idempotencyMatch = {
+    ...validInput(),
+    paymentId: "PAY-OLD",
+    idempotencyKey: "IDEMP-101",
+    _id: "payment-record-B",
+  };
+
+  await assert.rejects(
+    recordPayment("company-A", validInput())
+  );
+
+  assert.equal(paymentCreateCalls, 0);
+  assert.equal(invoiceSaveCalls, 0);
+  assert.equal(rollbackCount, 1);
+
+  console.log("PASS: Conflicting payment ID and idempotency key are rejected");
 
   console.log("\nAll payment service tests passed!");
 }
