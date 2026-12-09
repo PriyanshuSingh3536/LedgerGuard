@@ -30,7 +30,7 @@ export default function ToastContainer() {
         >
           <div className="min-w-0 flex-1">
             <p className="font-medium">{titles[n.type]}</p>
-            <p className="mt-0.5 break-words">{n.message}</p>
+            <p className="mt-0.5 wrap-break-word">{n.message}</p>
           </div>
           <button
             onClick={() => dismiss(n.id)}

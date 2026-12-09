@@ -264,7 +264,7 @@ export default function TransactionForm({ onCreated }: { onCreated: () => void }
         <>
           <div className="space-y-2 overflow-x-auto">
             {rows.map((r) => (
-              <div key={r.id} className="grid min-w-[480px] grid-cols-[1fr_110px_130px_32px] items-center gap-2">
+              <div key={r.id} className="grid min-w-120 grid-cols-[1fr_110px_130px_32px] items-center gap-2">
                 <input
                   placeholder="Account"
                   value={r.accountId}
