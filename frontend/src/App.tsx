@@ -13,6 +13,7 @@ import { NotificationProvider } from './context/NotificationContext';
 import ToastContainer from './components/ToastContainer';
 import { AttemptsProvider } from './context/AttemptsContext';
 import ErrorBoundary from './components/ErrorBoundary';
+import Billing from './pages/Billing';
 
 export default function App() {
   return (
@@ -31,6 +32,7 @@ export default function App() {
                     <Route path="/ledger" element={<Ledger />} />
                     <Route path="/ledger/:transactionId" element={<TransactionDetail />} />
                     <Route path="/organization" element={<Organization />} />
+                    <Route path="/billing" element={<Billing />} />
                   </Route>
                   <Route path="*" element={<Navigate to="/dashboard" replace />} />
                 </Routes>

@@ -46,6 +46,7 @@ export default function Layout() {
         <h1 className="mb-6 ml-2 text-lg font-semibold">LedgerGuard</h1>
         <NavLink to="/dashboard" onClick={close} className={linkClass}>Dashboard</NavLink>
         <NavLink to="/ledger" onClick={close} className={linkClass}>Ledger</NavLink>
+        <NavLink to="/billing" onClick={close} className={linkClass}>Billing</NavLink>
         <NavLink to="/organization" onClick={close} className={linkClass}>Organization</NavLink>
       </aside>
 

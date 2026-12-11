@@ -5,6 +5,10 @@ interface Endpoints {
   register: string;
   login: string;
   usage: string | null;
+  billing: { 
+    invoices: string | null;
+    pay: ((invoiceId: string) => string) | null ;
+  };
   ledger: {
     list: string;
     detail: ((transactionId: string) => string) | null;
@@ -19,6 +23,7 @@ export const endpoints: Endpoints = {
   register: '/auth/register',
   login: '/auth/login',
   usage: '/analytics/usage',
+  billing: { invoices: null, pay: null }, // backend ke billing.routes.ts se confirm karke bharna
   ledger: {
     list: '/ledger',
     detail: null, // detail API abhi backend mein nahi hai
