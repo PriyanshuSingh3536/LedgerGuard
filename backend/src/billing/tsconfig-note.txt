@@ -1,0 +1,4 @@
+The module is designed for strict TypeScript. If your tsconfig uses noImplicitAny,
+the Express route request types are handled by BillingRequest. If your existing
+Request interface already declares auth/tenantDb, you can remove the local
+BillingRequest extension and import your shared request type instead.
