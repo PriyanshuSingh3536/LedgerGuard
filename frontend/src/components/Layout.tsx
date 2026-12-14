@@ -1,94 +1,112 @@
-import { useEffect, useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
-import { useSocket } from '../context/SocketContext';
-import { checkHealth } from '../api/health';
-import SafeText from './SafeText';
+import { useState } from "react";
+import { NavLink, Outlet } from "react-router-dom";
 
-const linkClass = ({ isActive }: { isActive: boolean }) =>
-  `mb-1 block rounded-lg px-3 py-2.5 text-sm transition-colors ${
-    isActive ? 'bg-slate-700 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-  }`;
+import { useAuth } from "../lib/auth";
+import { useLive, type LiveStatus } from "../lib/socket";
+import { Button } from "./ui";
+
+export function LogoMark({ className = "size-7" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 32" aria-hidden className={className}>
+      <rect width="32" height="32" rx="6" fill="var(--color-cloth)" />
+      <path d="M9 8v16M16 8v16M23 8v16" stroke="var(--color-sheet)" strokeWidth="2" />
+    </svg>
+  );
+}
+
+const navItems = [
+  { to: "/", label: "Overview", end: true },
+  { to: "/ledger", label: "Ledger" },
+  { to: "/invoices", label: "Invoices" },
+];
+
+const liveText: Record<LiveStatus, string> = {
+  live: "Live updates on",
+  connecting: "Connecting to live updates",
+  offline: "Live updates off. Reconnecting",
+};
+
+function LiveDot({ status }: { status: LiveStatus }) {
+  const color =
+    status === "live" ? "bg-cloth" : status === "connecting" ? "bg-amber-ink" : "bg-madder";
+  return (
+    <span className="flex items-center gap-2 text-xs text-ink-soft">
+      <span aria-hidden className={`size-2 rounded-full ${color}`} />
+      {liveText[status]}
+    </span>
+  );
+}
 
 export default function Layout() {
-  const { me, logout } = useAuth();
-  const { status } = useSocket();
-  const [online, setOnline] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const { user, logout } = useAuth();
+  const { status } = useLive();
+  const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    const ping = () => checkHealth().then(setOnline);
-    ping();
-    const id = setInterval(ping, 15000);
-    return () => clearInterval(id);
-  }, []);
-
-  const live = {
-    live: { dot: 'bg-green-500 animate-pulse', text: 'Live' },
-    connecting: { dot: 'bg-amber-400', text: 'Connecting...' },
-    offline: { dot: 'bg-red-500', text: 'Offline' },
-    disabled: { dot: 'bg-slate-400', text: 'Live updates off' },
-  }[status];
-
-  const close = () => setMenuOpen(false);
+  const copyOrg = async () => {
+    if (!user) return;
+    try {
+      await navigator.clipboard.writeText(user.organizationId);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      /* clipboard blocked */
+    }
+  };
 
   return (
-    <div className="flex min-h-screen">
-      {menuOpen && (
-        <div onClick={close} className="fixed inset-0 z-30 bg-slate-900/50 md:hidden" aria-hidden="true" />
-      )}
+    <div className="min-h-screen md:grid md:grid-cols-[15rem_1fr]">
+      <aside className="flex flex-col gap-6 border-b border-rule-strong px-5 py-4 md:sticky md:top-0 md:h-screen md:border-b-0 md:border-r md:py-6">
+        <div className="flex items-center gap-2.5">
+          <LogoMark />
+          <span className="font-serif text-xl font-semibold">LedgerGuard</span>
+        </div>
 
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 w-56 shrink-0 bg-slate-900 px-3 py-5 text-white transition-transform md:static md:translate-x-0 ${
-          menuOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-      >
-        <h1 className="mb-6 ml-2 text-lg font-semibold">LedgerGuard</h1>
-        <NavLink to="/dashboard" onClick={close} className={linkClass}>Dashboard</NavLink>
-        <NavLink to="/ledger" onClick={close} className={linkClass}>Ledger</NavLink>
-        <NavLink to="/billing" onClick={close} className={linkClass}>Billing</NavLink>
-        <NavLink to="/organization" onClick={close} className={linkClass}>Organization</NavLink>
+        <nav aria-label="Main" className="-mx-2 flex gap-1 md:flex-col">
+          {navItems.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) =>
+                `rounded-sm px-3 py-2 text-sm font-medium transition-colors ${
+                  isActive
+                    ? "bg-cloth-wash text-cloth-deep shadow-[inset_3px_0_0_var(--color-cloth)]"
+                    : "text-ink-soft hover:bg-cloth-wash/60 hover:text-ink"
+                }`
+              }
+            >
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="mt-auto flex flex-col gap-3 text-sm">
+          <LiveDot status={status} />
+          <div className="border-t border-rule pt-3">
+            <p className="truncate font-medium" title={user?.email}>
+              {user?.email || "Signed in"}
+            </p>
+            <p className="text-xs capitalize text-ink-soft">{user?.role}</p>
+            <button
+              type="button"
+              onClick={copyOrg}
+              className="mt-2 w-full truncate rounded-sm text-left text-xs text-ink-soft underline decoration-dotted underline-offset-2 hover:text-ink"
+              title="Copy organization ID"
+            >
+              {copied ? "Organization ID copied" : `Org ID ${user?.organizationId.slice(0, 8)}…`}
+            </button>
+          </div>
+          <Button variant="secondary" onClick={logout}>
+            Sign out
+          </Button>
+        </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3 text-sm">
-            <button
-              onClick={() => setMenuOpen((v) => !v)}
-              aria-label="Toggle menu"
-              aria-expanded={menuOpen}
-              className="rounded-lg border border-slate-300 px-2.5 py-1.5 md:hidden"
-            >
-              ☰
-            </button>
-            <span className="truncate">
-              Organization:{' '}
-              <span className="rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-700">
-                <SafeText value={me?.organizationId} />
-              </span>
-            </span>
-            <span className="hidden text-slate-500 sm:inline">Role: <SafeText value={me?.role} /></span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <span className="flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1">
-              <span className={`h-2.5 w-2.5 rounded-full ${live.dot}`} />
-              {live.text}
-            </span>
-            <span className="hidden items-center gap-2 sm:flex">
-              <span className={`h-2.5 w-2.5 rounded-full ${online ? 'bg-green-500' : 'bg-red-500'}`} />
-              {online ? 'Backend online' : 'Backend offline'}
-            </span>
-            <button onClick={logout} className="rounded-lg border border-slate-300 px-3 py-1.5 hover:bg-slate-100">
-              Logout
-            </button>
-          </div>
-        </header>
-
-        <main className="flex-1 p-4 sm:p-6">
+      <main className="min-w-0 px-5 py-8 md:px-10 md:py-10">
+        <div className="mx-auto max-w-5xl">
           <Outlet />
-        </main>
-      </div>
+        </div>
+      </main>
     </div>
   );
 }

@@ -1,136 +1,148 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
-import { register, type RegisterInput, type RegisterResult } from '../api/auth';
-import { setLastOrg } from '../utils/lastOrg';
+import { useState, type FormEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
 
-const inputClass =
-  'w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200';
-
-const fields: Array<{ key: keyof RegisterInput; type: string; placeholder: string }> = [
-  { key: 'organizationName', type: 'text', placeholder: 'Organization name' },
-  { key: 'organizationEmail', type: 'email', placeholder: 'Organization email' },
-  { key: 'adminEmail', type: 'email', placeholder: 'Admin email' },
-  { key: 'adminPassword', type: 'password', placeholder: 'Admin password (min 8 characters)' },
-];
+import AuthShell from "../components/AuthShell";
+import { Button, ErrorNote, Field, Input } from "../components/ui";
+import { request } from "../lib/api";
+import type { RegisterResult } from "../lib/types";
 
 export default function Register() {
-  const [form, setForm] = useState<RegisterInput>({
-    organizationName: '',
-    organizationEmail: '',
-    adminEmail: '',
-    adminPassword: '',
+  const navigate = useNavigate();
+  const [form, setForm] = useState({
+    organizationName: "",
+    organizationEmail: "",
+    adminEmail: "",
+    adminPassword: "",
   });
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [result, setResult] = useState<RegisterResult | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState<RegisterResult | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const onChange = (key: keyof RegisterInput) => (e: ChangeEvent<HTMLInputElement>) =>
-    setForm({ ...form, [key]: e.target.value });
+  const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setForm((f) => ({ ...f, [key]: e.target.value }));
 
-  const onSubmit = async (e: FormEvent) => {
+  const passwordTooShort = form.adminPassword.length > 0 && form.adminPassword.length < 8;
+
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-    setError('');
+    setBusy(true);
+    setError(null);
     try {
-      const res = await register(form);
-      if (res.organizationId) setLastOrg(res.organizationId); // login page par apne aap bhar jayega
-      setResult(res);
+      const result = await request<RegisterResult>("/api/auth/register", {
+        method: "POST",
+        body: form,
+        public: true,
+      });
+      setCreated(result);
     } catch (err) {
-      setError((err as Error).message);
+      setError(err);
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
-  const copy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-    } catch {
-      /* clipboard blocked, user manually copy kar sakta hai */
-    }
-  };
-
-  if (result) {
+  // The organization ID is required to sign in and is never shown again.
+  if (created) {
+    const id = created.organization.organizationId;
     return (
-      <div className="flex min-h-screen items-center justify-center px-4">
-        <div className="w-full max-w-md space-y-4 rounded-2xl bg-white p-8 shadow-md">
-          <h1 className="text-2xl font-semibold">Organization registered</h1>
-
-          {result.organizationId ? (
-            <>
-              <p className="text-sm text-slate-600">
-                Save your Organization ID. You need it every time you log in.
-              </p>
-              <div className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2">
-                <span className="min-w-0 flex-1 break-all font-mono text-sm">{result.organizationId}</span>
-                <button
-                  onClick={() => copy(result.organizationId as string)}
-                  className="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-100"
-                >
-                  {copied ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700">
-                Registered, but the organization ID could not be found in the response. Find it in the response
-                below (or ask the backend developer).
-              </p>
-              <pre className="max-h-48 overflow-auto rounded-lg bg-slate-50 p-3 text-xs">
-                {JSON.stringify(result.raw, null, 2)}
-              </pre>
-            </>
-          )}
-
-          <Link
-            to="/login"
-            className="block rounded-lg bg-blue-600 py-2 text-center font-medium text-white hover:bg-blue-700"
+      <AuthShell
+        title="Organization created"
+        intro={`${created.organization.name} is ready. Save this ID before you continue.`}
+      >
+        <div className="flex flex-col gap-4">
+          <div>
+            <p className="mb-1 text-sm font-medium">Your organization ID</p>
+            <p className="num break-all rounded-sm border border-rule-strong bg-paper px-3 py-3 text-lg">
+              {id}
+            </p>
+            <p className="mt-2 text-sm text-ink-soft">
+              You need it, with your email and password, every time you sign in.
+            </p>
+          </div>
+          <Button
+            variant="secondary"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(id);
+                setCopied(true);
+              } catch {
+                /* clipboard blocked: the ID is selectable on screen */
+              }
+            }}
           >
-            Go to login
-          </Link>
+            {copied ? "Copied" : "Copy organization ID"}
+          </Button>
+          <Button onClick={() => navigate("/login", { state: { organizationId: id } })}>
+            Continue to sign in
+          </Button>
         </div>
-      </div>
+      </AuthShell>
     );
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
-      <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-8 shadow-md">
-        <div>
-          <h1 className="text-2xl font-semibold">Register organization</h1>
-          <p className="text-sm text-slate-500">Create a new tenant with its own isolated database</p>
-        </div>
-
-        {fields.map((f) => (
-          <input
-            key={f.key}
-            required
-            type={f.type}
-            minLength={f.key === 'adminPassword' ? 8 : undefined}
-            placeholder={f.placeholder}
-            value={form[f.key]}
-            onChange={onChange(f.key)}
-            className={inputClass}
-          />
-        ))}
-
-        {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
-
-        <button
-          disabled={loading}
-          className="w-full rounded-lg bg-blue-600 py-2 font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+    <AuthShell
+      title="Register organization"
+      intro="Creates your organization, its private ledger database and the first admin."
+    >
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <Field label="Organization name">
+          {(p) => (
+            <Input {...p} value={form.organizationName} onChange={set("organizationName")} required />
+          )}
+        </Field>
+        <Field label="Organization email">
+          {(p) => (
+            <Input
+              {...p}
+              type="email"
+              value={form.organizationEmail}
+              onChange={set("organizationEmail")}
+              required
+            />
+          )}
+        </Field>
+        <Field label="Admin email">
+          {(p) => (
+            <Input
+              {...p}
+              type="email"
+              value={form.adminEmail}
+              onChange={set("adminEmail")}
+              required
+              autoComplete="username"
+            />
+          )}
+        </Field>
+        <Field
+          label="Admin password"
+          hint="At least 8 characters."
+          error={passwordTooShort ? "Use at least 8 characters." : undefined}
         >
-          {loading ? 'Registering...' : 'Register'}
-        </button>
-
-        <p className="text-center text-sm text-slate-500">
-          Already registered?{' '}
-          <Link to="/login" className="text-blue-600 hover:underline">Login</Link>
+          {(p) => (
+            <Input
+              {...p}
+              type="password"
+              value={form.adminPassword}
+              onChange={set("adminPassword")}
+              required
+              minLength={8}
+              autoComplete="new-password"
+            />
+          )}
+        </Field>
+        <ErrorNote error={error} />
+        <Button type="submit" loading={busy} className="mt-1">
+          Create organization
+        </Button>
+        <p className="text-sm text-ink-soft">
+          Already registered?{" "}
+          <Link to="/login" className="font-semibold text-cloth underline underline-offset-2">
+            Sign in
+          </Link>
         </p>
       </form>
-    </div>
+    </AuthShell>
   );
 }

@@ -1,46 +1,55 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
-import { SocketProvider } from './context/SocketContext';
-import ProtectedRoute from './components/ProtectedRoute';
-import Layout from './components/Layout';
-import Login from './pages/Login';
-import Register from './pages/Register';
-import Dashboard from './pages/Dashboard';
-import Ledger from './pages/Ledger';
-import TransactionDetail from './pages/TransactionDetail';
-import Organization from './pages/Organization';
-import { NotificationProvider } from './context/NotificationContext';
-import ToastContainer from './components/ToastContainer';
-import { AttemptsProvider } from './context/AttemptsContext';
-import ErrorBoundary from './components/ErrorBoundary';
-import Billing from './pages/Billing';
+import { lazy, Suspense } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
+
+import Layout from "./components/Layout";
+import { LoadingBlock } from "./components/ui";
+import { useAuth } from "./lib/auth";
+import { SocketProvider } from "./lib/socket";
+import Invoices from "./pages/Invoices";
+import Ledger from "./pages/Ledger";
+import Login from "./pages/Login";
+import Register from "./pages/Register";
+
+// recharts is the heaviest dependency, so the chart page loads on demand.
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+
+function Protected() {
+  const { user, token, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="grid min-h-screen place-items-center">
+        <LoadingBlock label="Restoring your session" />
+      </div>
+    );
+  }
+  if (!token || !user) return <Navigate to="/login" replace />;
+
+  return (
+    <SocketProvider>
+      <Layout />
+    </SocketProvider>
+  );
+}
 
 export default function App() {
   return (
-    <NotificationProvider>
-      <AuthProvider>
-        <AttemptsProvider>
-          <SocketProvider>
-            <BrowserRouter>
-              <ToastContainer />
-              <ErrorBoundary>
-                <Routes>
-                  <Route path="/login" element={<Login />} />
-                  <Route path="/register" element={<Register />} />
-                  <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
-                    <Route path="/dashboard" element={<Dashboard />} />
-                    <Route path="/ledger" element={<Ledger />} />
-                    <Route path="/ledger/:transactionId" element={<TransactionDetail />} />
-                    <Route path="/organization" element={<Organization />} />
-                    <Route path="/billing" element={<Billing />} />
-                  </Route>
-                  <Route path="*" element={<Navigate to="/dashboard" replace />} />
-                </Routes>
-              </ErrorBoundary>
-            </BrowserRouter>
-          </SocketProvider>
-        </AttemptsProvider>
-      </AuthProvider>
-    </NotificationProvider>
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+      <Route element={<Protected />}>
+        <Route
+          index
+          element={
+            <Suspense fallback={<LoadingBlock label="Loading overview" />}>
+              <Dashboard />
+            </Suspense>
+          }
+        />
+        <Route path="ledger" element={<Ledger />} />
+        <Route path="invoices" element={<Invoices />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }

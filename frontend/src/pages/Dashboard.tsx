@@ -1,184 +1,291 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import LiveFeed from '../components/LiveFeed';
-import { TransactionsLine, RevenueBar } from '../components/charts/UsageCharts';
-import { useLedger } from '../hooks/useLedger';
-import { useUsageData } from '../hooks/useUsageData';
-import { formatDateTime } from '../utils/format';
-import { formatMoney } from '../utils/money';
-import { summarizeByCurrency, transactionTotal } from '../utils/summarize';
-import LivePulse from '../components/LivePulse';
+import { useMemo, useState } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
-function StatCard({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div className="rounded-xl bg-white p-4 shadow-sm">
-      <div className="text-sm text-slate-500">{label}</div>
-      <div className="mt-1 text-2xl font-semibold">{value}</div>
-    </div>
-  );
+import {
+  EmptyState,
+  ErrorNote,
+  Input,
+  LoadingBlock,
+  PageHeader,
+  Button,
+} from "../components/ui";
+import { addDays, formatDayLabel, formatDateTime, toDateInput } from "../lib/format";
+import { formatMoney, formatPlain, minorDigits } from "../lib/money";
+import { useUsage } from "../lib/queries";
+import { useLive } from "../lib/socket";
+
+const PRESETS = [
+  { label: "7 days", days: 7 },
+  { label: "30 days", days: 30 },
+  { label: "90 days", days: 90 },
+];
+
+// Hex values (not CSS variables) because SVG attributes can't resolve var().
+const CLOTH = "#1f5c4d";
+const RULE = "#c9d4c7";
+const INK_SOFT = "#4a5a70";
+
+/** Every UTC day from..to, so days without activity show as empty bars. */
+function eachDay(from: string, to: string): string[] {
+  const days: string[] = [];
+  const start = new Date(`${from}T00:00:00Z`);
+  const end = new Date(`${to}T00:00:00Z`);
+  for (let d = start; d <= end && days.length < 400; d = new Date(d.getTime() + 86_400_000)) {
+    days.push(d.toISOString().slice(0, 10));
+  }
+  return days;
 }
 
 export default function Dashboard() {
-  const [days, setDays] = useState(7);
-  const ledger = useLedger(1, 100);
-  const usage = useUsageData(days);
+  const today = toDateInput(new Date());
+  const [from, setFrom] = useState(() => toDateInput(addDays(new Date(), -29)));
+  const [to, setTo] = useState(today);
+  const [chosenCurrency, setChosenCurrency] = useState<string | null>(null);
 
-  const summary = useMemo(() => summarizeByCurrency(ledger.transactions), [ledger.transactions]);
-  const recent = ledger.transactions.slice(0, 5);
+  const { data, error, isLoading, isFetching } = useUsage(from, to);
+  const { recent } = useLive();
+
+  const currencies = data?.currencyBreakdown.map((c) => c.currency) ?? [];
+  const currency =
+    chosenCurrency && currencies.includes(chosenCurrency)
+      ? chosenCurrency
+      : (currencies.includes("INR") ? "INR" : currencies[0]);
+
+  const series = useMemo(() => {
+    if (!data || !currency) return [];
+    const byDay = new Map(
+      data.dailyBreakdown.filter((d) => d.currency === currency).map((d) => [d.date, d])
+    );
+    const digits = minorDigits(currency);
+    return eachDay(from, to).map((date) => {
+      const row = byDay.get(date);
+      return {
+        date,
+        label: formatDayLabel(date),
+        transactions: row?.transactions ?? 0,
+        volumeMinor: row?.totalDebit ?? 0,
+        volume: (row?.totalDebit ?? 0) / 10 ** digits,
+      };
+    });
+  }, [data, currency, from, to]);
+
+  const applyPreset = (days: number) => {
+    setFrom(toDateInput(addDays(new Date(), -(days - 1))));
+    setTo(today);
+  };
+
+  const invalidRange = from > to;
+  const total = data?.summary.totalTransactions ?? 0;
 
   return (
-    <div className="space-y-6">
-      <h2 className="text-xl font-semibold">Dashboard</h2>
-
-      {/* Ledger summary */}
-      {ledger.loading && <p className="text-slate-500">Loading...</p>}
-      {ledger.error && (
-        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{ledger.error}</p>
-      )}
-
-      {!ledger.loading && !ledger.error && (
-        <>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <StatCard label="Total transactions" value={ledger.pagination.totalRecords} />
-            <StatCard label="Currencies" value={summary.length} />
-            <StatCard label="Last activity" value={formatDateTime(recent[0]?.createdAt)} />
-          </div>
-
-          <div className="rounded-xl bg-white p-4 shadow-sm">
-            <h3 className="mb-3 font-medium">Debit and credit summary</h3>
-            <p className="mb-3 text-xs text-slate-500">Based on the latest {ledger.transactions.length} transactions.</p>
-            {summary.length === 0 ? (
-              <p className="text-sm text-slate-500">No transactions yet.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 text-slate-500">
-                    <tr>
-                      <th className="py-2 font-medium">Currency</th>
-                      <th className="py-2 text-right font-medium">Transactions</th>
-                      <th className="py-2 text-right font-medium">Total debit</th>
-                      <th className="py-2 text-right font-medium">Total credit</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {summary.map((s) => (
-                      <tr key={s.currency} className="border-b border-slate-100">
-                        <td className="py-2 font-medium">{s.currency}</td>
-                        <td className="py-2 text-right">{s.count}</td>
-                        <td className="py-2 text-right">{formatMoney(s.debit, s.currency)}</td>
-                        <td className="py-2 text-right">{formatMoney(s.credit, s.currency)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          <div className="rounded-xl bg-white p-4 shadow-sm">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="font-medium">Recent transactions</h3>
-              <Link to="/ledger" className="text-sm text-blue-600 hover:underline">View all</Link>
-            </div>
-            {recent.length === 0 ? (
-              <p className="text-sm text-slate-500">No transactions yet.</p>
-            ) : (
-              <ul className="divide-y divide-slate-100">
-                {recent.map((t) => (
-                  <li key={t.transactionId} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                    <Link
-                      to={`/ledger/${encodeURIComponent(t.transactionId)}`}
-                      className="font-mono text-xs text-blue-600 hover:underline"
-                    >
-                      {t.transactionId}
-                    </Link>
-                    <span className="min-w-0 flex-1 truncate text-slate-600">{t.description}</span>
-                    <span className="font-medium">{formatMoney(transactionTotal(t), t.currency)}</span>
-                    <span className="text-xs text-slate-400">{formatDateTime(t.createdAt)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </>
-      )}
-
-      {/* Usage trends + live feed */}
-      <div>
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="font-medium">Usage trends</h3>
-          <select
-            value={days}
-            onChange={(e) => setDays(Number(e.target.value))}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
-          >
-            <option value={7}>Last 7 days</option>
-            <option value={30}>Last 30 days</option>
-            <option value={90}>Last 90 days</option>
-          </select>
-        </div>
-
-        {usage.loading && <p className="text-slate-500">Loading...</p>}
-        {usage.error && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700">{usage.error}</p>}
-
-        {!usage.loading && !usage.error && usage.data.length > 0 && (
+    <>
+      <PageHeader
+        title="Overview"
+        intro={
+          data
+            ? `${total.toLocaleString()} transaction${total === 1 ? "" : "s"} recorded between ${formatDayLabel(from)} and ${formatDayLabel(to)}.`
+            : "Activity across your ledger."
+        }
+        actions={
           <>
-            <div className="mb-4 grid gap-4 sm:grid-cols-3">
-              <StatCard
-                label="Transactions in period"
-                value={usage.summary?.transactions ?? usage.data.reduce((s, p) => s + p.transactions, 0)}
-              />
-              <StatCard
-                label="Daily average"
-                value={Math.round(
-                  (usage.summary?.transactions ?? usage.data.reduce((s, p) => s + p.transactions, 0)) / usage.data.length
-                )}
-              />
-              <StatCard label="Currencies used" value={usage.currencies.length} />
+            {PRESETS.map((p) => (
+              <Button key={p.days} variant="secondary" onClick={() => applyPreset(p.days)}>
+                {p.label}
+              </Button>
+            ))}
+          </>
+        }
+      />
+
+      <div className="mb-6 flex flex-wrap items-end gap-3">
+        <div>
+          <label htmlFor="range-from" className="mb-1 block text-sm font-medium">
+            From
+          </label>
+          <Input id="range-from" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+        </div>
+        <div>
+          <label htmlFor="range-to" className="mb-1 block text-sm font-medium">
+            To
+          </label>
+          <Input id="range-to" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
+        </div>
+        {invalidRange && (
+          <p role="alert" className="pb-2 text-sm text-madder">
+            The start date must be on or before the end date.
+          </p>
+        )}
+      </div>
+
+      {isLoading && <LoadingBlock label="Loading activity" />}
+      <ErrorNote error={error} />
+
+      {data && data.currencyBreakdown.length === 0 && (
+        <EmptyState title="No activity in this period">
+          Widen the date range, or record a transaction in the Ledger.
+        </EmptyState>
+      )}
+
+      {data && currency && (
+        <div className={isFetching ? "opacity-70 transition-opacity" : ""}>
+          <section aria-labelledby="chart-heading" className="mb-10">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <h2 id="chart-heading" className="font-serif text-xl font-semibold">
+                Daily volume in {currency}
+              </h2>
+              {currencies.length > 1 && (
+                <div role="group" aria-label="Currency" className="flex gap-1.5">
+                  {currencies.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-pressed={c === currency}
+                      onClick={() => setChosenCurrency(c)}
+                      className={`rounded-full border px-3 py-1 text-sm font-medium ${
+                        c === currency
+                          ? "border-cloth bg-cloth text-sheet"
+                          : "border-rule-strong bg-sheet text-ink-soft hover:bg-cloth-wash"
+                      }`}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {usage.currencies.length > 0 && (
-              <div className="mb-4 rounded-xl bg-white p-4 shadow-sm">
-                <h4 className="mb-3 text-sm font-medium">Usage by currency</h4>
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 text-slate-500">
-                    <tr>
-                      <th className="py-2 font-medium">Currency</th>
-                      <th className="py-2 text-right font-medium">Transactions</th>
-                      <th className="py-2 text-right font-medium">Amount</th>
+            <div
+              role="img"
+              aria-label={`Bar chart of daily ${currency} volume, ${series.length} days. The table below gives the totals.`}
+              className="h-64 w-full"
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={series} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                  <CartesianGrid stroke={RULE} vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: INK_SOFT, fontSize: 12 }}
+                    tickLine={false}
+                    axisLine={{ stroke: RULE }}
+                    minTickGap={24}
+                  />
+                  <YAxis
+                    tick={{ fill: INK_SOFT, fontSize: 12 }}
+                    tickLine={false}
+                    axisLine={false}
+                    width={56}
+                    tickFormatter={(v: number) =>
+                      new Intl.NumberFormat(undefined, { notation: "compact" }).format(v)
+                    }
+                  />
+                  <Tooltip
+                    cursor={{ fill: "#dcebe4" }}
+                    contentStyle={{
+                      background: "#f8faf5",
+                      border: "1px solid #9fb0a0",
+                      borderRadius: 4,
+                      fontSize: 13,
+                    }}
+                    formatter={(_value, _name, item) => {
+                      const p = item.payload as (typeof series)[number];
+                      return [
+                        `${formatMoney(p.volumeMinor, currency)} across ${p.transactions} transaction${p.transactions === 1 ? "" : "s"}`,
+                        "Volume",
+                      ];
+                    }}
+                  />
+                  <Bar dataKey="volume" fill={CLOTH} radius={[2, 2, 0, 0]} maxBarSize={28} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+
+          <div className="grid gap-10 lg:grid-cols-[1fr_20rem]">
+            <section aria-labelledby="breakdown-heading">
+              <h2 id="breakdown-heading" className="mb-3 font-serif text-xl font-semibold">
+                By currency
+              </h2>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[24rem] text-sm">
+                  <thead>
+                    <tr className="border-b border-rule-strong text-xs text-ink-soft">
+                      <th className="py-2 text-left font-semibold">Currency</th>
+                      <th className="py-2 text-right font-semibold">Transactions</th>
+                      <th className="py-2 text-right font-semibold">Debit</th>
+                      <th className="py-2 text-right font-semibold">Credit</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {usage.currencies.map((c) => (
-                      <tr key={c.currency} className="border-b border-slate-100">
-                        <td className="py-2 font-medium">{c.currency}</td>
-                        <td className="py-2 text-right">{c.transactions}</td>
-                        <td className="py-2 text-right">{formatMoney(c.amount, c.currency)}</td>
+                    {data.currencyBreakdown.map((row) => (
+                      <tr key={row.currency} className="border-b border-rule">
+                        <th scope="row" className="py-2.5 text-left font-semibold">
+                          {row.currency}
+                        </th>
+                        <td className="num py-2.5 text-right">{row.transactions.toLocaleString()}</td>
+                        <td className="num py-2.5 text-right">
+                          {formatPlain(row.totalDebit, row.currency)}
+                        </td>
+                        <td className="num py-2.5 text-right">
+                          {formatPlain(row.totalCredit, row.currency)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            )}
+              <p className="mt-2 text-xs text-ink-soft">
+                Each currency is totalled separately. Debit and credit match for every balanced transaction.
+              </p>
+            </section>
 
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="rounded-xl bg-white p-4 shadow-sm">
-                <h4 className="mb-3 text-sm font-medium">Transactions per day</h4>
-                <TransactionsLine data={usage.data} />
-              </div>
-              <div className="rounded-xl bg-white p-4 shadow-sm">
-                <h4 className="mb-3 text-sm font-medium">Amount per day (INR)</h4>
-                <RevenueBar data={usage.data} />
-              </div>
-            </div>
-          </>
-        )}
-
-        <div className="mt-4 space-y-4">
-          <LivePulse />
-          <LiveFeed />
+            <LiveFeed recent={recent} />
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+
+      {/* Show the live feed even when the selected range has no data */}
+      {data && !currency && (
+        <div className="mt-10 max-w-sm">
+          <LiveFeed recent={recent} />
+        </div>
+      )}
+    </>
+  );
+}
+
+function LiveFeed({ recent }: { recent: ReturnType<typeof useLive>["recent"] }) {
+  return (
+    <section aria-labelledby="live-heading">
+      <h2 id="live-heading" className="mb-3 font-serif text-xl font-semibold">
+        Just recorded
+      </h2>
+      {recent.length === 0 ? (
+        <p className="border-y border-dashed border-rule-strong py-6 text-sm text-ink-soft">
+          New transactions appear here the moment anyone in your organization records them.
+        </p>
+      ) : (
+        <ul aria-live="polite" className="border-t border-rule-strong">
+          {recent.map((t) => (
+            <li key={t.transactionId} className="flex items-baseline justify-between gap-3 border-b border-rule py-2.5 text-sm">
+              <div className="min-w-0">
+                <p className="truncate font-medium" title={t.transactionId}>
+                  {t.transactionId}
+                </p>
+                <p className="num text-xs text-ink-soft">{formatDateTime(t.createdAt)}</p>
+              </div>
+              <p className="num shrink-0 font-semibold">{formatMoney(t.amount, t.currency)}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

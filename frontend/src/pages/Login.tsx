@@ -1,83 +1,109 @@
-import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
-import { getLastOrg, setLastOrg } from '../utils/lastOrg';
+import { useState, type FormEvent } from "react";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 
-const inputClass =
-  'w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200';
+import AuthShell from "../components/AuthShell";
+import { Button, ErrorNote, Field, Input } from "../components/ui";
+import { useAuth } from "../lib/auth";
+
+const ORG_KEY = "ledgerguard.org";
+const readOrg = () => {
+  try {
+    return localStorage.getItem(ORG_KEY) ?? "";
+  } catch {
+    return "";
+  }
+};
 
 export default function Login() {
-  const { login } = useAuth();
+  const { user, login, sessionNotice } = useAuth();
   const navigate = useNavigate();
-  const [organizationId, setOrganizationId] = useState(getLastOrg);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const location = useLocation() as { state: { organizationId?: string } | null };
 
-  const onSubmit = async (e: FormEvent) => {
+  const [organizationId, setOrganizationId] = useState(
+    location.state?.organizationId ?? readOrg()
+  );
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (user) return <Navigate to="/" replace />;
+
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-    setError('');
+    setBusy(true);
+    setError(null);
     try {
-      await login(organizationId, email, password);
-      setLastOrg(organizationId.trim());
-      navigate('/dashboard');
+      await login({ organizationId: organizationId.trim(), email: email.trim(), password });
+      try {
+        localStorage.setItem(ORG_KEY, organizationId.trim());
+      } catch {
+        /* ignore */
+      }
+      navigate("/", { replace: true });
     } catch (err) {
-      setError((err as Error).message);
+      setError(err);
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
-      <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-8 shadow-md">
-        <div>
-          <h1 className="text-2xl font-semibold">LedgerGuard</h1>
-          <p className="text-sm text-slate-500">Sign in to your organization</p>
-          {import.meta.env.VITE_USE_MOCK === 'true' && (
-            <p className="mt-2 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-700">
-              Demo mode: enter organization ID <b>company-a</b> or <b>company-b</b>, with any email and password.
-            </p>
+    <AuthShell title="Sign in" intro="Use the organization ID you received when you registered.">
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        {sessionNotice && (
+          <p role="status" className="rounded-sm bg-amber-wash px-3 py-2 text-sm text-amber-ink">
+            {sessionNotice}
+          </p>
+        )}
+        <Field label="Organization ID">
+          {(p) => (
+            <Input
+              {...p}
+              value={organizationId}
+              onChange={(e) => setOrganizationId(e.target.value)}
+              required
+              autoComplete="organization"
+              spellCheck={false}
+              placeholder="e.g. 3f2b9c1e-…"
+            />
           )}
-        </div>
-
-        <input
-          placeholder="Organization ID"
-          value={organizationId}
-          onChange={(e) => setOrganizationId(e.target.value)}
-          className={`${inputClass} font-mono text-sm`}
-        />
-        <input
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className={inputClass}
-        />
-        <input
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className={inputClass}
-        />
-
-        {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
-
-        <button
-          disabled={loading}
-          className="w-full rounded-lg bg-blue-600 py-2 font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {loading ? 'Logging in...' : 'Login'}
-        </button>
-
-        <p className="text-center text-sm text-slate-500">
-          New organization?{' '}
-          <Link to="/register" className="text-blue-600 hover:underline">Register</Link>
+        </Field>
+        <Field label="Email">
+          {(p) => (
+            <Input
+              {...p}
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              autoComplete="username"
+            />
+          )}
+        </Field>
+        <Field label="Password">
+          {(p) => (
+            <Input
+              {...p}
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              autoComplete="current-password"
+            />
+          )}
+        </Field>
+        <ErrorNote error={error} />
+        <Button type="submit" loading={busy} className="mt-1">
+          Sign in
+        </Button>
+        <p className="text-sm text-ink-soft">
+          New organization?{" "}
+          <Link to="/register" className="font-semibold text-cloth underline underline-offset-2">
+            Register it
+          </Link>
         </p>
       </form>
-    </div>
+    </AuthShell>
   );
 }

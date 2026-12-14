@@ -1,75 +1,45 @@
-# React + TypeScript + Vite
+# LedgerGuard frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React + TypeScript + Tailwind CSS (v4) client for the LedgerGuard backend.
 
-Currently, two official plugins are available:
+## Run it
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+npm install
+cp .env.example .env     # VITE_API_URL=http://localhost:5000
+npm run dev              # http://localhost:5173
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+The backend's default `CORS_ORIGIN` is `http://localhost:5173`, which is this app's dev port.
+Other scripts: `npm run build` (typecheck + production build), `npm run typecheck`.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## What's in it
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+| Screen | Backend endpoints |
+| --- | --- |
+| Register / Sign in | `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` |
+| Overview (chart, per-currency totals, live feed) | `GET /api/analytics/usage?from&to` + Socket.IO `transaction:update`, `usage:update` |
+| Ledger (journal view, new transaction) | `GET /api/ledger?page&limit`, `POST /api/ledger` |
+| Invoices (filters, line items, new invoice, record payment) | `GET/POST /api/billing/invoices`, `POST /api/billing/payments` |
 
-```
+## Things worth knowing
+
+- **Organization ID.** Login needs it, and registration returns it once. The register screen
+  shows it with a copy button and carries it to the sign-in form. The last one used is remembered.
+- **Amounts are treated as minor units** (paise/cents), the usual convention for integer money.
+  Users type `1,234.56`; the app sends `123456`. Conversion uses string maths, never floats, and
+  respects each currency's decimals (JPY 0, KWD 3). If your backend stores whole units instead,
+  flip `AMOUNTS_ARE_MINOR_UNITS` in `src/lib/money.ts`.
+- **Idempotency.** The ledger form's `eventId` and the payment form's `paymentId` /
+  `idempotencyKey` are generated once per dialog open, so retrying a failed submit cannot record
+  anything twice. A `duplicate: true` / HTTP 200 reply is shown as "already recorded".
+- **Roles.** `viewer` users don't see create/record buttons. This is a UI convenience only: the
+  backend routes don't currently apply `authorizeRoles`, so the API itself still accepts writes
+  from any authenticated user.
+- **Sessions.** The JWT is kept in `localStorage`. Any 401 signs the user out with an explanation.
+- **Trace IDs.** Errors show the backend's trace ID so support can find the request in logs.
+
+## Not covered (the backend has no endpoint for it)
+
+Fetching a single invoice, listing payments, listing or inviting users, and the `overdue` status
+being set automatically. Invoice rows expand to show line items from the list response.
