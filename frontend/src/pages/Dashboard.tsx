@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Bar,
   BarChart,
@@ -9,6 +10,7 @@ import {
   YAxis,
 } from "recharts";
 
+import LivePulse from "../components/LivePulse";
 import {
   EmptyState,
   ErrorNote,
@@ -19,7 +21,7 @@ import {
 } from "../components/ui";
 import { addDays, formatDayLabel, formatDateTime, toDateInput } from "../lib/format";
 import { formatMoney, formatPlain, minorDigits } from "../lib/money";
-import { useUsage } from "../lib/queries";
+import { useLedger, useUsage } from "../lib/queries";
 import { useLive } from "../lib/socket";
 
 const PRESETS = [
@@ -52,6 +54,8 @@ export default function Dashboard() {
 
   const { data, error, isLoading, isFetching } = useUsage(from, to);
   const { recent } = useLive();
+  const latest = useLedger(1, 5);
+  const [measure, setMeasure] = useState<"volume" | "transactions">("volume");
 
   const currencies = data?.currencyBreakdown.map((c) => c.currency) ?? [];
   const currency =
@@ -134,13 +138,39 @@ export default function Dashboard() {
         </EmptyState>
       )}
 
+      {data && !invalidRange && (
+        <dl className="mb-8 grid gap-4 border-b border-rule-strong pb-6 sm:grid-cols-3">
+          {[
+            ["Transactions in period", total.toLocaleString()],
+            [
+              "Daily average",
+              (total / Math.max(eachDay(from, to).length, 1)).toLocaleString(undefined, {
+                maximumFractionDigits: 2,
+              }),
+            ],
+            ["Currencies used", String(currencies.length)],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-sm text-ink-soft">{label}</dt>
+              <dd className="num text-2xl font-semibold">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
       {data && currency && (
         <div className={isFetching ? "opacity-70 transition-opacity" : ""}>
           <section aria-labelledby="chart-heading" className="mb-10">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <h2 id="chart-heading" className="font-serif text-xl font-semibold">
-                Daily volume in {currency}
+                Daily {measure === "volume" ? "volume" : "transactions"} in {currency}
               </h2>
+              <Button
+                variant="quiet"
+                onClick={() => setMeasure(measure === "volume" ? "transactions" : "volume")}
+              >
+                Show {measure === "volume" ? "transaction count" : "volume"}
+              </Button>
               {currencies.length > 1 && (
                 <div role="group" aria-label="Currency" className="flex gap-1.5">
                   {currencies.map((c) => (
@@ -164,7 +194,7 @@ export default function Dashboard() {
 
             <div
               role="img"
-              aria-label={`Bar chart of daily ${currency} volume, ${series.length} days. The table below gives the totals.`}
+              aria-label={`Bar chart of daily ${currency} ${measure}, ${series.length} days. The table below gives the totals.`}
               className="h-64 w-full"
             >
               <ResponsiveContainer width="100%" height="100%">
@@ -181,6 +211,7 @@ export default function Dashboard() {
                     tick={{ fill: INK_SOFT, fontSize: 12 }}
                     tickLine={false}
                     axisLine={false}
+                    allowDecimals={measure === "volume"}
                     width={56}
                     tickFormatter={(v: number) =>
                       new Intl.NumberFormat(undefined, { notation: "compact" }).format(v)
@@ -198,11 +229,11 @@ export default function Dashboard() {
                       const p = item.payload as (typeof series)[number];
                       return [
                         `${formatMoney(p.volumeMinor, currency)} across ${p.transactions} transaction${p.transactions === 1 ? "" : "s"}`,
-                        "Volume",
+                        "Activity",
                       ];
                     }}
                   />
-                  <Bar dataKey="volume" fill={CLOTH} radius={[2, 2, 0, 0]} maxBarSize={28} />
+                  <Bar dataKey={measure} fill={CLOTH} radius={[2, 2, 0, 0]} maxBarSize={28} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -257,6 +288,42 @@ export default function Dashboard() {
           <LiveFeed recent={recent} />
         </div>
       )}
+
+      <section aria-labelledby="latest-heading" className="mt-10">
+        <div className="mb-3 flex items-baseline justify-between gap-3">
+          <h2 id="latest-heading" className="font-serif text-xl font-semibold">
+            Latest ledger entries
+          </h2>
+          <Link to="/ledger" className="text-sm font-semibold text-cloth underline underline-offset-2">
+            View all
+          </Link>
+        </div>
+        <ErrorNote error={latest.error} />
+        {latest.data?.transactions.length === 0 && (
+          <p className="text-sm text-ink-soft">No transactions yet.</p>
+        )}
+        <ul className="border-t border-rule-strong">
+          {latest.data?.transactions.map((t) => (
+            <li key={t._id} className="flex items-baseline justify-between gap-3 border-b border-rule py-2.5 text-sm">
+              <Link
+                to={`/ledger/${encodeURIComponent(t.transactionId)}`}
+                state={{ txn: t }}
+                className="min-w-0 truncate font-medium hover:underline"
+              >
+                {t.description || t.transactionId}
+              </Link>
+              <span className="num shrink-0 font-semibold">
+                {formatMoney(
+                  t.entries.filter((e) => e.side === "debit").reduce((s, e) => s + e.amount, 0),
+                  t.currency
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <LivePulse />
     </>
   );
 }

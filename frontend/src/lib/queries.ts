@@ -29,6 +29,26 @@ export function useLedger(page: number, limit = 10) {
   });
 }
 
+/**
+ * The backend has no "get one transaction" route, so walk the list pages.
+ * Resolves to null if it isn't found. Capped at 2,000 newest records.
+ */
+export function useTransaction(transactionId: string, known?: unknown) {
+  return useQuery({
+    queryKey: ["ledger", "detail", transactionId],
+    enabled: Boolean(transactionId) && !known,
+    queryFn: async () => {
+      for (let page = 1; page <= 20; page++) {
+        const data = await request<LedgerPage>("/api/ledger", { query: { page, limit: 100 } });
+        const found = data.transactions.find((t) => t.transactionId === transactionId);
+        if (found) return found;
+        if (page >= data.pagination.totalPages) break;
+      }
+      return null;
+    },
+  });
+}
+
 export function useCreateTransaction() {
   const qc = useQueryClient();
   return useMutation({
@@ -37,7 +57,8 @@ export function useCreateTransaction() {
         method: "POST",
         body: input,
       }),
-    onSuccess: () => {
+    // Refresh after failures too: an unconfirmed request may have been saved.
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["ledger"] });
       void qc.invalidateQueries({ queryKey: ["analytics"] });
     },
@@ -88,6 +109,6 @@ export function useRecordPayment() {
   return useMutation({
     mutationFn: (input: RecordPaymentInput) =>
       request<Payment>("/api/billing/payments", { method: "POST", body: input }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["invoices"] }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["invoices"] }),
   });
 }

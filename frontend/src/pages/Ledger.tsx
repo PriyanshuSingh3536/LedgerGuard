@@ -1,91 +1,46 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
+import AttemptLog from "../components/AttemptLog";
+import JournalBlock from "../components/JournalBlock";
 import NewTransactionDialog from "../components/NewTransactionDialog";
 import {
   Button,
   EmptyState,
   ErrorNote,
+  Input,
   LoadingBlock,
   PageHeader,
   Pagination,
+  Select,
 } from "../components/ui";
 import { useAuth } from "../lib/auth";
-import { formatDateTime } from "../lib/format";
-import { formatPlain } from "../lib/money";
+import { downloadLedgerCsv } from "../lib/exportCsv";
 import { useLedger } from "../lib/queries";
-import type { LedgerTransaction } from "../lib/types";
-
-/** One journal block: description, then Account | Debit | Credit, then totals. */
-function JournalBlock({ txn }: { txn: LedgerTransaction }) {
-  const debits = txn.entries.filter((e) => e.side === "debit");
-  const credits = txn.entries.filter((e) => e.side === "credit");
-  const debitTotal = debits.reduce((sum, e) => sum + e.amount, 0);
-  const creditTotal = credits.reduce((sum, e) => sum + e.amount, 0);
-  const cols = "grid grid-cols-[1fr_6.5rem_6.5rem] gap-x-3 sm:grid-cols-[1fr_9rem_9rem]";
-
-  return (
-    <article className="border-b border-rule-strong py-5 first:pt-0">
-      <header className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4">
-        <div className="min-w-0">
-          <h3 className="font-serif text-lg font-semibold leading-snug">
-            {txn.description || "Untitled transaction"}
-          </h3>
-          <p className="text-xs text-ink-soft">
-            <span className="num">{formatDateTime(txn.createdAt)}</span>
-            {" · "}
-            <span className="break-all" title="Transaction ID">
-              {txn.transactionId}
-            </span>
-          </p>
-        </div>
-        <span className="rounded-sm border border-rule-strong px-2 py-0.5 text-xs font-semibold">
-          {txn.currency}
-        </span>
-      </header>
-
-      <div className="overflow-x-auto">
-        <div className="min-w-[22rem]">
-          <div className={`${cols} border-b border-rule pb-1 text-xs font-semibold text-ink-soft`}>
-            <span>Account</span>
-            <span className="text-right">Debit</span>
-            <span className="text-right">Credit</span>
-          </div>
-
-          {[...debits, ...credits].map((entry) => (
-            <div key={entry._id} className={`${cols} border-b border-rule/70 py-1.5 text-sm`}>
-              {/* Journal convention: credited accounts are indented */}
-              <span className={`break-words ${entry.side === "credit" ? "pl-6" : ""}`}>
-                {entry.accountId}
-              </span>
-              <span className="num text-right">
-                {entry.side === "debit" ? formatPlain(entry.amount, txn.currency) : ""}
-              </span>
-              <span className="num text-right">
-                {entry.side === "credit" ? formatPlain(entry.amount, txn.currency) : ""}
-              </span>
-            </div>
-          ))}
-
-          <div className={`${cols} pt-2 text-sm font-semibold`}>
-            <span className="text-ink-soft">Total</span>
-            <span className="num double-rule pb-0.5 text-right">
-              {formatPlain(debitTotal, txn.currency)}
-            </span>
-            <span className="num double-rule pb-0.5 text-right">
-              {formatPlain(creditTotal, txn.currency)}
-            </span>
-          </div>
-        </div>
-      </div>
-    </article>
-  );
-}
 
 export default function Ledger() {
   const { canWrite } = useAuth();
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   const { data, error, isLoading, isFetching } = useLedger(page);
+  const [query, setQuery] = useState("");
+  const [currency, setCurrency] = useState("");
+
+  const transactions = data?.transactions ?? [];
+  const currencies = [...new Set(transactions.map((t) => t.currency))].sort();
+  // A currency picked on another page may not exist on this one.
+  const activeCurrency = currencies.includes(currency) ? currency : "";
+
+  // The backend has no search endpoint, so this filters the loaded page only.
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (data?.transactions ?? []).filter(
+      (t) =>
+        (!activeCurrency || t.currency === activeCurrency) &&
+        (!q ||
+          [t.transactionId, t.eventId, t.description ?? "", ...t.entries.map((e) => e.accountId)]
+            .some((v) => v.toLowerCase().includes(q)))
+    );
+  }, [data, query, activeCurrency]);
 
   return (
     <>
@@ -110,7 +65,40 @@ export default function Ledger() {
 
       {data && data.transactions.length > 0 && (
         <div className={isFetching ? "opacity-70 transition-opacity" : ""}>
-          {data.transactions.map((txn) => (
+          <div className="mb-6 flex flex-wrap items-center gap-3">
+            <Input
+              aria-label="Search this page"
+              placeholder="Search this page by ID, description or account"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="sm:max-w-sm"
+            />
+            <Select
+              aria-label="Currency"
+              value={activeCurrency}
+              onChange={(e) => setCurrency(e.target.value)}
+              className="!w-auto"
+            >
+              <option value="">All currencies</option>
+              {currencies.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </Select>
+            <Button
+              variant="secondary"
+              disabled={visible.length === 0}
+              onClick={() => downloadLedgerCsv(visible)}
+              className="sm:ml-auto"
+            >
+              Export CSV
+            </Button>
+          </div>
+          {visible.length === 0 && (
+            <EmptyState title="Nothing on this page matches">
+              Clear the search or check another page.
+            </EmptyState>
+          )}
+          {visible.map((txn) => (
             <JournalBlock key={txn._id} txn={txn} />
           ))}
           <Pagination
@@ -122,6 +110,8 @@ export default function Ledger() {
           />
         </div>
       )}
+
+      <AttemptLog />
 
       <NewTransactionDialog open={creating} onClose={() => setCreating(false)} />
     </>

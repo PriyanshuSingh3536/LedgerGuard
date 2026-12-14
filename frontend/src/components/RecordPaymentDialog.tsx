@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
 
+import { isUnconfirmed } from "../lib/attempts";
 import { newId } from "../lib/format";
 import { formatMoney, toInputValue, toMinor } from "../lib/money";
 import { useRecordPayment } from "../lib/queries";
-import type { Invoice, PaymentMethod } from "../lib/types";
+import type { Invoice, PaymentMethod, RecordPaymentInput } from "../lib/types";
 import { Button, Dialog, ErrorNote, Field, Input, Select, Textarea, useToast } from "./ui";
 
 const METHODS: Array<{ value: PaymentMethod; label: string }> = [
@@ -12,6 +13,9 @@ const METHODS: Array<{ value: PaymentMethod; label: string }> = [
   { value: "cheque", label: "Cheque" },
   { value: "other", label: "Other" },
 ];
+
+// Payments whose outcome is unknown, so reopening the dialog reuses the same keys.
+const unconfirmed = new Map<string, RecordPaymentInput>();
 
 export default function RecordPaymentDialog({
   invoice,
@@ -36,37 +40,48 @@ function PaymentForm({ invoice, onDone }: { invoice: Invoice; onDone: () => void
   const toast = useToast();
   const record = useRecordPayment();
 
+  const [pending] = useState(() => unconfirmed.get(invoice._id));
   // Fixed for the life of the dialog so a retry can never double-record a payment.
-  const [paymentId] = useState(() => newId("pay"));
-  const [idempotencyKey] = useState(() => newId("idem"));
+  const [freshIds] = useState(() => ({ paymentId: newId("pay"), idempotencyKey: newId("idem") }));
 
-  const [amount, setAmount] = useState(() => toInputValue(invoice.balanceDue, invoice.currency));
-  const [method, setMethod] = useState<PaymentMethod>("bank_transfer");
-  const [outcome, setOutcome] = useState<"successful" | "failed">("successful");
-  const [reference, setReference] = useState("");
-  const [notes, setNotes] = useState("");
+  const [amount, setAmount] = useState(() =>
+    toInputValue(pending?.amount ?? invoice.balanceDue, invoice.currency)
+  );
+  const [method, setMethod] = useState<PaymentMethod>(pending?.method ?? "bank_transfer");
+  const [outcome, setOutcome] = useState<"successful" | "failed">(pending?.status ?? "successful");
+  const [reference, setReference] = useState(pending?.reference ?? "");
+  const [notes, setNotes] = useState(pending?.notes ?? "");
 
   const minor = toMinor(amount, invoice.currency);
   let problem: string | null = null;
   if (minor === null || minor <= 0) problem = "Enter a valid payment amount.";
-  else if (outcome === "successful" && minor > invoice.balanceDue)
+  else if (!pending && outcome === "successful" && minor > invoice.balanceDue)
     problem = `A payment can't exceed the balance due (${formatMoney(invoice.balanceDue, invoice.currency)}).`;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (problem || minor === null) return;
+    const details = {
+      invoiceId: invoice._id,
+      amount: minor,
+      currency: invoice.currency,
+      method,
+      status: outcome,
+      reference: reference.trim() || undefined,
+      notes: notes.trim() || undefined,
+    };
+    const unchanged =
+      pending &&
+      pending.amount === details.amount &&
+      pending.method === details.method &&
+      pending.status === details.status &&
+      pending.reference === details.reference &&
+      pending.notes === details.notes;
+    const input: RecordPaymentInput = unchanged ? pending : { ...details, ...freshIds };
+
     try {
-      const result = await record.mutateAsync({
-        invoiceId: invoice._id,
-        paymentId,
-        idempotencyKey,
-        amount: minor,
-        currency: invoice.currency,
-        method,
-        status: outcome,
-        reference: reference.trim() || undefined,
-        notes: notes.trim() || undefined,
-      });
+      const result = await record.mutateAsync(input);
+      unconfirmed.delete(invoice._id);
       if (result._meta.status === 200) {
         toast("info", "This payment was already recorded. Nothing was changed.");
       } else if (outcome === "failed") {
@@ -75,8 +90,10 @@ function PaymentForm({ invoice, onDone }: { invoice: Invoice; onDone: () => void
         toast("success", `Payment of ${formatMoney(minor, invoice.currency)} recorded.`);
       }
       onDone();
-    } catch {
-      /* shown below via record.error */
+    } catch (err) {
+      // The error itself is shown below via record.error.
+      if (isUnconfirmed(err)) unconfirmed.set(invoice._id, input);
+      else unconfirmed.delete(invoice._id);
     }
   };
 
@@ -96,6 +113,13 @@ function PaymentForm({ invoice, onDone }: { invoice: Invoice; onDone: () => void
           </div>
         ))}
       </dl>
+
+      {pending && (
+        <p className="rounded-sm bg-amber-wash px-3 py-2 text-sm text-amber-ink">
+          Your last payment for this invoice was not confirmed. Submit it unchanged to retry
+          safely. If you change anything, check the balance first, as it counts as a new payment.
+        </p>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={`Amount (${invoice.currency})`}>

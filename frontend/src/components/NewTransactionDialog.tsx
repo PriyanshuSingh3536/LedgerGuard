@@ -1,8 +1,8 @@
 import { useMemo, useState, type FormEvent } from "react";
 
+import { isUnconfirmed, useSubmitTransaction } from "../lib/attempts";
 import { newId } from "../lib/format";
 import { formatMoney, toMinor } from "../lib/money";
-import { useCreateTransaction } from "../lib/queries";
 import type { EntrySide } from "../lib/types";
 import { Button, Dialog, ErrorNote, Field, Input, useToast } from "./ui";
 
@@ -40,7 +40,7 @@ export default function NewTransactionDialog({
 
 function TransactionForm({ onDone }: { onDone: () => void }) {
   const toast = useToast();
-  const create = useCreateTransaction();
+  const create = useSubmitTransaction();
 
   // Generated once per open. If a submit fails mid-flight and you retry, the same
   // eventId is sent, so the server can never record the transaction twice.
@@ -102,7 +102,7 @@ function TransactionForm({ onDone }: { onDone: () => void }) {
     e.preventDefault();
     if (analysis.problem) return;
     try {
-      const result = await create.mutateAsync({
+      const result = await create.submit({
         eventId: eventId.trim(),
         transactionId: transactionId.trim(),
         currency: currency.toUpperCase(),
@@ -280,6 +280,12 @@ function TransactionForm({ onDone }: { onDone: () => void }) {
       </details>
 
       <ErrorNote error={create.error} />
+      {create.error && isUnconfirmed(create.error) && (
+        <p className="rounded-sm bg-amber-wash px-3 py-2 text-sm text-amber-ink">
+          We could not confirm if this was saved. Submit again without changes, or use "Retry
+          safely" on the Ledger page. The same event ID is never recorded twice.
+        </p>
+      )}
 
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={onDone}>

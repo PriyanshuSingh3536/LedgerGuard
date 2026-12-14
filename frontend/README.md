@@ -20,6 +20,8 @@ Other scripts: `npm run build` (typecheck + production build), `npm run typechec
 | Register / Sign in | `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` |
 | Overview (chart, per-currency totals, live feed) | `GET /api/analytics/usage?from&to` + Socket.IO `transaction:update`, `usage:update` |
 | Ledger (journal view, new transaction) | `GET /api/ledger?page&limit`, `POST /api/ledger` |
+| Transaction details | `GET /api/ledger` (searched page by page) |
+| Organization, server status | `GET /api/tenant/health`, `GET /api/health` |
 | Invoices (filters, line items, new invoice, record payment) | `GET/POST /api/billing/invoices`, `POST /api/billing/payments` |
 
 ## Things worth knowing
@@ -41,5 +43,5 @@ Other scripts: `npm run build` (typecheck + production build), `npm run typechec
 
 ## Not covered (the backend has no endpoint for it)
 
-Fetching a single invoice, listing payments, listing or inviting users, and the `overdue` status
+Fetching a single transaction or invoice (ledger search and CSV export cover the loaded page), listing payments, listing or inviting users, and the `overdue` status
 being set automatically. Invoice rows expand to show line items from the list response.

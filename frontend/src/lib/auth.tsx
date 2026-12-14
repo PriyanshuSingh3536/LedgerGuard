@@ -17,6 +17,9 @@ interface AuthState {
   token: string | null;
   /** True while we verify a stored token on first load. */
   loading: boolean;
+  /** Set when a stored session couldn't be checked, e.g. the server is down. */
+  restoreError: unknown;
+  retryRestore: () => void;
   /** Set when a session ended on its own, so the login page can explain why. */
   sessionNotice: string | null;
   canWrite: boolean;
@@ -38,12 +41,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState<boolean>(() => tokenStore.get() !== null);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const clearSession = useCallback(
     (notice: string | null) => {
       tokenStore.clear();
       setToken(null);
       setUser(null);
+      setRestoreError(null);
       setSessionNotice(notice);
       queryClient.clear();
     },
@@ -76,14 +82,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           email: localStorage.getItem("ledgerguard.email") ?? "",
         });
       })
-      .catch(() => {
-        /* 401 is handled by the unauthorized handler; other errors keep the token */
+      .catch((error: unknown) => {
+        // A 401 is handled by the unauthorized handler. Other errors keep the token.
+        if (!cancelled) setRestoreError(error);
       })
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
     };
-  }, [token, user]);
+  }, [token, user, attempt]);
+
+  const retryRestore = useCallback(() => {
+    setRestoreError(null);
+    setLoading(true);
+    setAttempt((n) => n + 1);
+  }, []);
 
   const login = useCallback<AuthState["login"]>(async (input) => {
     const result = await request<LoginResult>("/api/auth/login", {
@@ -109,12 +122,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       token,
       loading,
+      restoreError,
+      retryRestore,
       sessionNotice,
       canWrite: user ? WRITE_ROLES.includes(user.role) : false,
       login,
       logout,
     }),
-    [user, token, loading, sessionNotice, login, logout]
+    [user, token, loading, restoreError, retryRestore, sessionNotice, login, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

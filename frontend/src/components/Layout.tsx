@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 
+import { request } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useLive, type LiveStatus } from "../lib/socket";
 import { Button } from "./ui";
@@ -18,6 +20,7 @@ const navItems = [
   { to: "/", label: "Overview", end: true },
   { to: "/ledger", label: "Ledger" },
   { to: "/invoices", label: "Invoices" },
+  { to: "/organization", label: "Organization" },
 ];
 
 const liveText: Record<LiveStatus, string> = {
@@ -41,6 +44,12 @@ export default function Layout() {
   const { user, logout } = useAuth();
   const { status } = useLive();
   const [copied, setCopied] = useState(false);
+  const health = useQuery({
+    queryKey: ["health"],
+    queryFn: () => request("/api/health", { public: true }),
+    refetchInterval: 15_000,
+    retry: false,
+  });
 
   const copyOrg = async () => {
     if (!user) return;
@@ -61,7 +70,7 @@ export default function Layout() {
           <span className="font-serif text-xl font-semibold">LedgerGuard</span>
         </div>
 
-        <nav aria-label="Main" className="-mx-2 flex gap-1 md:flex-col">
+        <nav aria-label="Main" className="-mx-2 flex gap-1 overflow-x-auto md:flex-col">
           {navItems.map((item) => (
             <NavLink
               key={item.to}
@@ -82,6 +91,15 @@ export default function Layout() {
 
         <div className="mt-auto flex flex-col gap-3 text-sm">
           <LiveDot status={status} />
+          {!health.isPending && (
+            <span className="flex items-center gap-2 text-xs text-ink-soft">
+              <span
+                aria-hidden
+                className={`size-2 rounded-full ${health.isError ? "bg-madder" : "bg-cloth"}`}
+              />
+              {health.isError ? "Server offline" : "Server online"}
+            </span>
+          )}
           <div className="border-t border-rule pt-3">
             <p className="truncate font-medium" title={user?.email}>
               {user?.email || "Signed in"}
