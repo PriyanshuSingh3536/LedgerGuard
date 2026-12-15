@@ -29,7 +29,7 @@ export default function LivePulse() {
   const [reduced] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
   // Only animate what arrives while this panel is on screen.
-  const seen = useRef(new Set(recent.map((t) => t.transactionId)));
+  const seen = useRef(new Set<string>());
   const lastAttempt = useRef(attempts[0]?.at);
 
   const spawn = useCallback(
@@ -47,8 +47,10 @@ export default function LivePulse() {
   );
 
   useEffect(() => {
+
     for (const t of recent) {
       if (seen.current.has(t.transactionId)) continue;
+
       seen.current.add(t.transactionId);
       spawn("success");
     }
