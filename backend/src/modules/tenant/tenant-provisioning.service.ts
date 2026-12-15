@@ -7,6 +7,8 @@ import {
 } from "../../config/database.js";
 
 import { getLedgerModels } from "../ledger/ledger.model.js";
+import { getAccountModel } from "../ledger/account.model.js";
+import { initializeDefaultAccounts } from "../ledger/account.service.js";
 
 // Handle an already-existing MongoDB collection.
 function isNamespaceExistsError(error: unknown): boolean {
@@ -41,14 +43,13 @@ async function ensureCollectionExists(
   try {
     await connection.createCollection(collectionName);
   } catch (error) {
-    // Another provisioning request may have created it first.
     if (!isNamespaceExistsError(error)) {
       throw error;
     }
   }
 }
 
-// Provision the initial collections and indexes for a tenant.
+// Provision the initial collections, indexes and accounts for a tenant.
 export async function provisionTenantDatabase(
   organizationId: string
 ): Promise<{
@@ -59,14 +60,14 @@ export async function provisionTenantDatabase(
     throw new Error("Organization ID is required");
   }
 
-  // Get the isolated database connection for this organization.
   const connection = await getTenantConnection(organizationId);
 
-  // Register existing ledger models on this tenant connection.
   const {
     LedgerTransactionModel,
     LedgerEntryModel,
   } = getLedgerModels(connection);
+
+  const AccountModel = getAccountModel(connection);
 
   // Create the initial tenant collections.
   await ensureCollectionExists(
@@ -79,9 +80,17 @@ export async function provisionTenantDatabase(
     LedgerEntryModel.collection.collectionName
   );
 
-  // Create the indexes defined in the ledger schemas.
+  await ensureCollectionExists(
+    connection,
+    AccountModel.collection.collectionName
+  );
+
+  // Create ledger indexes.
   await LedgerTransactionModel.createIndexes();
   await LedgerEntryModel.createIndexes();
+
+  // Initialize default chart of accounts.
+  await initializeDefaultAccounts(connection);
 
   return {
     databaseName: getTenantDatabaseName(organizationId),

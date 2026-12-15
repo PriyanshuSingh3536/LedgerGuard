@@ -13,6 +13,7 @@ import ledgerRoutes from "./modules/ledger/ledger.routes.js";
 import analyticsRoutes from "./modules/analytics/analytics.routes.js";
 import billingRoutes from "./modules/billing/billing.routes.js";
 import { traceRequests } from "./middleware/trace.middleware.js";
+import accountRoutes from "./modules/ledger/account.routes.js";
 
 import {
   connectRedis,
@@ -53,6 +54,7 @@ app.get("/api/health", (req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/tenant", tenantRoutes);
 app.use("/api/ledger", ledgerRoutes);
+app.use("/api/accounts", accountRoutes);
 app.use("/api/analytics", analyticsRoutes);
 app.use("/api/billing", billingRoutes);
 

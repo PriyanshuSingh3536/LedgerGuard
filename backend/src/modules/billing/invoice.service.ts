@@ -1,4 +1,4 @@
-
+import { postLedgerTransactionInSession } from "../ledger/ledger.service.js";
 import { getTenantConnection } from "../../config/database.js";
 import { getBillingModels } from "./billing.model.js";
 
@@ -100,7 +100,7 @@ function validateInvoiceInput(input: CreateInvoiceInput): void {
   }
 }
 
-// Create an invoice inside the organization's database.
+// Create an invoice and its ledger transaction atomically.
 export async function createInvoice(
   organizationId: string,
   input: CreateInvoiceInput
@@ -109,14 +109,6 @@ export async function createInvoice(
 
   const connection = await getTenantConnection(organizationId);
   const { InvoiceModel } = getBillingModels(connection);
-
-  const existingInvoice = await InvoiceModel.findOne({
-    invoiceNumber: input.invoiceNumber.trim(),
-  });
-
-  if (existingInvoice) {
-    throw new Error("Invoice number already exists");
-  }
 
   const lineItems = input.lineItems.map((item) => ({
     description: item.description.trim(),
@@ -133,28 +125,87 @@ export async function createInvoice(
   const taxAmount = input.taxAmount ?? 0;
   const discountAmount = input.discountAmount ?? 0;
   const totalAmount = subtotal + taxAmount - discountAmount;
+  const revenueAmount = subtotal - discountAmount;
 
-  const invoice = await InvoiceModel.create({
-    invoiceNumber: input.invoiceNumber.trim(),
-    customerId: input.customerId.trim(),
-    customerName: input.customerName.trim(),
-    customerEmail: input.customerEmail?.trim().toLowerCase(),
-    currency: input.currency.toUpperCase(),
-    lineItems,
-    subtotal,
-    taxAmount,
-    discountAmount,
-    totalAmount,
-    amountPaid: 0,
-    balanceDue: totalAmount,
-    status: "issued",
-    issueDate: new Date(input.issueDate),
-    dueDate: new Date(input.dueDate),
-  });
+  const session = await connection.startSession();
 
-  return invoice;
+  let createdInvoice: InstanceType<typeof InvoiceModel> | undefined;
+
+  try {
+    await session.withTransaction(async () => {
+      const existingInvoice = await InvoiceModel.findOne({
+        invoiceNumber: input.invoiceNumber.trim(),
+      }).session(session);
+
+      if (existingInvoice) {
+        throw new Error("Invoice number already exists");
+      }
+
+      const [invoice] = await InvoiceModel.create(
+        [
+          {
+            invoiceNumber: input.invoiceNumber.trim(),
+            customerId: input.customerId.trim(),
+            customerName: input.customerName.trim(),
+            customerEmail: input.customerEmail?.trim().toLowerCase(),
+            currency: input.currency.toUpperCase(),
+            lineItems,
+            subtotal,
+            taxAmount,
+            discountAmount,
+            totalAmount,
+            amountPaid: 0,
+            balanceDue: totalAmount,
+            status: "issued",
+            issueDate: new Date(input.issueDate),
+            dueDate: new Date(input.dueDate),
+          },
+        ],
+        { session }
+      );
+
+      const entries = [
+        {
+          accountId: "ACCOUNTS_RECEIVABLE",
+          side: "debit" as const,
+          amount: totalAmount,
+        },
+        ...(revenueAmount > 0
+          ? [{
+              accountId: "SALES_REVENUE",
+              side: "credit" as const,
+              amount: revenueAmount,
+            }]
+          : []),
+        ...(taxAmount > 0
+          ? [{
+              accountId: "TAX_PAYABLE",
+              side: "credit" as const,
+              amount: taxAmount,
+            }]
+          : []),
+      ];
+
+      await postLedgerTransactionInSession(connection, session, {
+        eventId: `invoice:${invoice._id}`,
+        transactionId: `invoice_${invoice._id}`,
+        currency: input.currency.toUpperCase(),
+        description: `Invoice ${input.invoiceNumber.trim()}`,
+        entries,
+      });
+
+      createdInvoice = invoice;
+    });
+
+    if (!createdInvoice) {
+      throw new Error("Invoice creation failed");
+    }
+
+    return createdInvoice;
+  } finally {
+    await session.endSession();
+  }
 }
-
 export async function getInvoices(
   organizationId: string,
   page = 1,

@@ -10,6 +10,7 @@ let invoiceSaveCalls = 0;
 let commitCount = 0;
 let rollbackCount = 0;
 let endSessionCount = 0;
+let ledgerPostCalls = 0;
 
 let existingPayment: any = null;
 let paymentIdMatch: any = null;
@@ -53,6 +54,7 @@ function resetTestState(): void {
   commitCount = 0;
   rollbackCount = 0;
   endSessionCount = 0;
+  ledgerPostCalls = 0;
 
   existingPayment = null;
   paymentIdMatch = null;
@@ -152,6 +154,13 @@ mock.module("../src/modules/billing/billing.model.js", {
   },
 });
 
+mock.module("../src/modules/ledger/ledger.service.js", {
+  namedExports: {
+    postLedgerTransactionInSession: async () => {
+      ledgerPostCalls++;
+    },
+  },
+});
 const { recordPayment } = await import(
   "../src/modules/billing/payment.service.js"
 );

@@ -7,6 +7,8 @@ let findOneCalls = 0;
 let createCalls = 0;
 let findCalls = 0;
 let countCalls = 0;
+let ledgerPostCalls = 0;
+let ledgerInput: any = null;
 
 let existingInvoice: unknown = null;
 let createError: Error | null = null;
@@ -18,7 +20,16 @@ const mockInvoices = [
   { invoiceNumber: "INV-102", totalAmount: 5000 },
 ];
 
-const fakeConnection = {};
+const fakeSession = {
+  withTransaction: async (callback: () => Promise<void>) => {
+    await callback();
+  },
+  endSession: async () => {},
+};
+
+const fakeConnection = {
+  startSession: async () => fakeSession,
+};
 
 function resetTestState(): void {
   connectionCalls = 0;
@@ -26,6 +37,8 @@ function resetTestState(): void {
   createCalls = 0;
   findCalls = 0;
   countCalls = 0;
+  ledgerPostCalls = 0;
+  ledgerInput = null;
   existingInvoice = null;
   createError = null;
   createdInvoices.length = 0;
@@ -44,12 +57,14 @@ mock.module("../src/modules/billing/billing.model.js", {
   namedExports: {
     getBillingModels: () => ({
       InvoiceModel: {
-        findOne: async () => {
-          findOneCalls++;
-          return existingInvoice;
-        },
+        findOne: () => ({
+          session: async () => {
+            findOneCalls++;
+            return existingInvoice;
+          },
+        }),
 
-        create: async (document: Record<string, unknown>) => {
+        create: async (documents: Record<string, unknown>[]) => {
           createCalls++;
 
           if (createError) {
@@ -57,12 +72,12 @@ mock.module("../src/modules/billing/billing.model.js", {
           }
 
           const invoice = {
-            ...document,
+            ...documents[0],
             _id: "invoice-test-101",
           };
 
           createdInvoices.push(invoice);
-          return invoice;
+          return [invoice];
         },
 
         find: () => {
@@ -88,6 +103,19 @@ mock.module("../src/modules/billing/billing.model.js", {
   },
 });
 
+mock.module("../src/modules/ledger/ledger.service.js", {
+  namedExports: {
+    postLedgerTransactionInSession: async (
+      _connection: unknown,
+      _session: unknown,
+      input: any
+    ) => {
+      ledgerPostCalls++;
+      ledgerInput = input;
+      return { transaction: {}, duplicate: false };
+    },
+  },
+});
 const { createInvoice, getInvoices } = await import(
   "../src/modules/billing/invoice.service.js"
 );

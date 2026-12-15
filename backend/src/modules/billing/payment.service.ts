@@ -1,6 +1,7 @@
 
 import { getTenantConnection } from "../../config/database.js";
 import { getBillingModels } from "./billing.model.js";
+import { postLedgerTransactionInSession } from "../ledger/ledger.service.js";
 
 import type { RecordPaymentInput } from "./billing.types.js";
 
@@ -31,6 +32,13 @@ function validatePaymentInput(input: RecordPaymentInput): void {
 
   if (!["successful", "failed"].includes(input.status)) {
     throw new Error("Invalid payment status");
+  }
+
+
+  if (input.status === "successful" && input.method === "other") {
+
+    throw new Error("Successful payments using method 'other' require an account mapping");
+
   }
 }
 
@@ -189,7 +197,31 @@ export async function recordPayment(
           { session }
         );
 
-        paymentResult = {
+                // Post successful payments to the ledger in the same transaction.
+        if (input.status === "successful") {
+          const debitAccount =
+            input.method === "cash" ? "CASH" : "BANK";
+
+          await postLedgerTransactionInSession(connection, session, {
+            eventId: `payment:${payment._id}`,
+            transactionId: `payment_${payment._id}`,
+            currency: input.currency.toUpperCase(),
+            description: `Payment ${input.paymentId.trim()} for invoice ${invoice.invoiceNumber}`,
+            entries: [
+              {
+                accountId: debitAccount,
+                side: "debit",
+                amount: input.amount,
+              },
+              {
+                accountId: "ACCOUNTS_RECEIVABLE",
+                side: "credit",
+                amount: input.amount,
+              },
+            ],
+          });
+        }
+paymentResult = {
           payment,
           duplicate: false,
         };

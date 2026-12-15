@@ -1,5 +1,5 @@
 
-import type { Connection } from "mongoose";
+import type { ClientSession, Connection } from "mongoose";
 
 import { getTenantConnection } from "../../config/database.js";
 import { emitToTenant } from "../../config/socket.js";
@@ -80,6 +80,95 @@ function validateLedgerInput(
   if (totalDebits !== totalCredits) {
     throw new Error("Total debits and credits must be equal");
   }
+}
+
+// Post ledger records using an existing MongoDB session.
+// The caller owns the transaction and session lifecycle.
+export async function postLedgerTransactionInSession(
+  connection: Connection,
+  session: ClientSession,
+  input: CreateLedgerTransactionInput
+) {
+  validateLedgerInput(input);
+
+  const {
+    LedgerTransactionModel,
+    LedgerEntryModel,
+  } = getLedgerModels(connection);
+
+  // Check whether this event or transaction was already posted.
+  const [existingByEvent, existingByTransaction] = await Promise.all([
+    LedgerTransactionModel.findOne({
+      eventId: input.eventId,
+    }).session(session),
+
+    LedgerTransactionModel.findOne({
+      transactionId: input.transactionId,
+    }).session(session),
+  ]);
+
+  if (
+    existingByEvent &&
+    existingByEvent.transactionId !== input.transactionId
+  ) {
+    throw new Error(
+      "Event ID is already associated with a different transaction"
+    );
+  }
+
+  if (
+    existingByTransaction &&
+    existingByTransaction.eventId !== input.eventId
+  ) {
+    throw new Error(
+      "Transaction ID is already associated with a different event"
+    );
+  }
+
+  if (existingByEvent || existingByTransaction) {
+    if (
+      existingByEvent &&
+      existingByTransaction &&
+      String(existingByEvent._id) !== String(existingByTransaction._id)
+    ) {
+      throw new Error(
+        "Event ID and transaction ID belong to different transactions"
+      );
+    }
+
+    return {
+      transaction: existingByEvent ?? existingByTransaction,
+      duplicate: true,
+    };
+  }
+
+  // Create the main ledger transaction.
+  const [transaction] = await LedgerTransactionModel.create(
+    [
+      {
+        eventId: input.eventId.trim(),
+        transactionId: input.transactionId.trim(),
+        currency: input.currency.toUpperCase(),
+        description: input.description,
+      },
+    ],
+    { session }
+  );
+
+  // Create all debit and credit entries.
+  const entries: LedgerEntry[] = input.entries.map((entry) => ({
+    transactionId: input.transactionId.trim(),
+    accountId: entry.accountId.trim(),
+    side: entry.side,
+    amount: entry.amount,
+  }));
+
+  await LedgerEntryModel.insertMany(entries, { session });
+
+  return {
+    transaction,
+    duplicate: false,
+  };
 }
 
 // Maintain the distributed lock while a transaction is running.
@@ -275,7 +364,7 @@ export async function createLedgerTransactionWithResult(
     );
   }
 
-  // Start heartbeat to keep the distributed lock alive.
+    // Start heartbeat to keep the distributed lock alive.
   const heartbeat = startLockHeartbeat(
     organizationId,
     input.transactionId,
