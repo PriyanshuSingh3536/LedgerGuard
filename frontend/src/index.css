@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+
+  /* Ledger paper + ink */
+  --color-paper: #eef2ec;
+  --color-sheet: #f8faf5;
+  --color-rule: #c9d4c7;
+  --color-rule-strong: #9fb0a0;
+  --color-ink: #1b2a41;
+  --color-ink-soft: #4a5a70;
+  --color-cloth: #1f5c4d;
+  --color-cloth-deep: #17493d;
+  --color-cloth-wash: #dcebe4;
+  --color-madder: #a3303c;
+  --color-madder-wash: #f4dfe0;
+  --color-amber-ink: #85560a;
+  --color-amber-wash: #f5e8cb;
+  --color-margin: #d9a9a9;
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    min-height: 100vh;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-cloth);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-cloth-wash);
+  }
+  dialog::backdrop {
+    background: rgb(27 42 65 / 0.45);
+  }
+}
+
+@layer utilities {
+  /* Amounts are set like printed ledger figures: serif, lining, tabular. */
+  .num {
+    font-family: var(--font-serif);
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum", "lnum";
+  }
+  /* Accounting convention: a total is underlined twice. */
+  .double-rule {
+    border-bottom: 3px double var(--color-ink);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
