@@ -8,8 +8,8 @@ import { env } from "./env.js";
 // Resolve the current configuration directory.
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
 
-// Resolve the backend root directory.
-const backendRoot = resolve(currentDirectory, "../..");
+// Resolve the backend root directory from the process working directory.
+const backendRoot = process.cwd();
 
 // Resolve RSA key file paths.
 const privateKeyPath = resolve(
