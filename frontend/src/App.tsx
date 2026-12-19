@@ -7,14 +7,14 @@ import { Button, EmptyState, ErrorNote, LoadingBlock } from "./components/ui";
 import { AttemptsProvider } from "./lib/attempts";
 import { useAuth } from "./lib/auth";
 import { SocketProvider } from "./lib/socket";
-import Invoices from "./pages/Invoices";
+import Home from "./pages/Home";
 import Ledger from "./pages/Ledger";
+import Invoices from "./pages/Invoices";
 import Login from "./pages/Login";
 import Organization from "./pages/Organization";
 import Register from "./pages/Register";
 import TransactionDetail from "./pages/TransactionDetail";
 
-// recharts is the heaviest dependency, so the chart page loads on demand.
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 
 function Protected() {
@@ -27,6 +27,7 @@ function Protected() {
       </div>
     );
   }
+
   if (token && !user && restoreError) {
     return (
       <div className="mx-auto max-w-lg px-4 py-20">
@@ -43,6 +44,7 @@ function Protected() {
       </div>
     );
   }
+
   if (!token || !user) return <Navigate to="/login" replace />;
 
   return (
@@ -57,23 +59,26 @@ export default function App() {
     <ErrorBoundary>
       <AttemptsProvider>
         <Routes>
+          <Route path="/" element={<Home />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+
           <Route element={<Protected />}>
-            <Route
-              index
-              element={
-                <Suspense fallback={<LoadingBlock label="Loading overview" />}>
-                  <Dashboard />
-                </Suspense>
-              }
-            />
-            <Route path="ledger" element={<Ledger />} />
-            <Route path="ledger/:transactionId" element={<TransactionDetail />} />
-            <Route path="invoices" element={<Invoices />} />
-            <Route path="organization" element={<Organization />} />
-          </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
+  <Route
+    path="dashboard"
+    element={
+      <Suspense fallback={<LoadingBlock label="Loading overview" />}>
+        <Dashboard />
+      </Suspense>
+    }
+  />
+
+  <Route path="ledger" element={<Ledger />} />
+  <Route path="ledger/:transactionId" element={<TransactionDetail />} />
+  <Route path="invoices" element={<Invoices />} />
+  <Route path="organization" element={<Organization />} />
+</Route>
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
       </AttemptsProvider>
     </ErrorBoundary>

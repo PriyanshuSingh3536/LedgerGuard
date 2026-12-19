@@ -26,9 +26,7 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-
-  if (user) return <Navigate to="/" replace />;
-
+if (user) return <Navigate to="/dashboard" replace />;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -40,7 +38,7 @@ export default function Login() {
       } catch {
         /* ignore */
       }
-      navigate("/", { replace: true });
+      navigate("/dashboard", { replace: true });
     } catch (err) {
       setError(err);
     } finally {

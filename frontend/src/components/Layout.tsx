@@ -17,7 +17,7 @@ export function LogoMark({ className = "size-7" }: { className?: string }) {
 }
 
 const navItems = [
-  { to: "/", label: "Overview", end: true },
+  { to: "/dashboard", label: "Overview", end: true },
   { to: "/ledger", label: "Ledger" },
   { to: "/invoices", label: "Invoices" },
   { to: "/organization", label: "Organization" },
